@@ -7,6 +7,7 @@
     $monthNames = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
     $criteria = $run?->criteria_snapshot ?? [];
     $isAnnual = $type === 'annual';
+    $formatRating = static fn ($rating): string => $rating === null ? '-' : rtrim(rtrim(number_format((float) $rating, 2, ',', '.'), '0'), ',');
     $formatValue = static function ($value, string $unit): string {
         if ($value === null) {
             return '-';
@@ -32,10 +33,10 @@
                 <div class="alert alert-danger py-2">@foreach ($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
             @endif
             <form method="GET" class="row g-2 ka-hrd-filter">
-                <div class="col-12 col-md-3">
-                    <select name="type" class="form-control">
+                <div class="col-12 col-md-4">
+                    <select name="type" class="form-control" title="Tahunan = rata-rata nilai V bulanan dari 12 bulan yang berakhir pada bulan terpilih">
                         <option value="monthly" @selected($type === 'monthly')>Bulanan</option>
-                        <option value="annual" @selected($type === 'annual')>Tahunan (rata-rata 12 bulan berakhir pada bulan terpilih)</option>
+                        <option value="annual" @selected($type === 'annual')>Tahunan (12 bulan sampai bulan ini)</option>
                     </select>
                 </div>
                 <div class="col-6 col-md-2"><input type="number" name="year" value="{{ $year }}" class="form-control" placeholder="Tahun"></div>
@@ -53,7 +54,7 @@
                 <input type="hidden" name="type" value="{{ $type }}">
                 <input type="hidden" name="year" value="{{ $year }}">
                 <input type="hidden" name="month" value="{{ $month }}">
-                <div class="col-12 col-md-4"><button class="btn btn-outline-primary w-100" onclick="return confirm('Hitung ulang peringkat untuk periode ini? Hasil lama periode ini akan diganti.')">{{ $run ? 'Hitung ulang' : 'Hitung' }} periode ini</button></div>
+                <div class="col-12 col-md-4"><button class="btn btn-outline-primary w-100" @if ($run) onclick="return confirm('Hitung ulang peringkat untuk periode ini? Hasil lama periode ini akan diganti.')" @endif>{{ $run ? 'Hitung ulang' : 'Hitung' }} periode ini</button></div>
             </form>
         </div>
     </div>
@@ -79,7 +80,7 @@
                                 <span class="ka-hrd-pill">V {{ number_format($item->preference_value, 4, ',', '.') }}</span>
                             </div>
                             @foreach ($criteria as $criterion)
-                                <div class="ka-hrd-meta mt-1">{{ $criterion['code'] }} {{ $criterion['name'] }}: {{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} (rating {{ $item->ratings[$criterion['code']] ?? '-' }})</div>
+                                <div class="ka-hrd-meta mt-1">{{ $criterion['code'] }} {{ $criterion['name'] }}: {{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} (rating {{ $formatRating($item->ratings[$criterion['code']] ?? null) }})</div>
                             @endforeach
                         </div>
                     @endforeach
@@ -99,13 +100,13 @@
                         <tbody>
                             @foreach ($items as $item)
                                 <tr>
-                                    <td><strong>{{ $item->rank_no }}</strong></td>
-                                    <td>{{ $item->employee?->employee_number ?? '-' }}</td>
+                                    <td class="text-nowrap"><strong>{{ $item->rank_no }}</strong></td>
+                                    <td class="text-nowrap">{{ $item->employee?->employee_number ?? '-' }}</td>
                                     <td>{{ $item->employee?->full_name ?? '-' }}</td>
                                     <td>{{ $item->employee?->department?->name ?? '-' }}</td>
                                     @if ($isAnnual)<td>{{ $item->months_counted }}</td>@endif
                                     @foreach ($criteria as $criterion)
-                                        <td>{{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} <span class="badge bg-light text-dark">{{ $item->ratings[$criterion['code']] ?? '-' }}</span></td>
+                                        <td>{{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} <span class="badge bg-light text-dark">{{ $formatRating($item->ratings[$criterion['code']] ?? null) }}</span></td>
                                     @endforeach
                                     <td><strong>{{ number_format($item->preference_value, 4, ',', '.') }}</strong></td>
                                 </tr>

@@ -3,6 +3,9 @@
 @include('pages.hrd.partials.mobile-styles')
 @section('content')
 @include('pages.admin.modules.partials.flash')
+@php
+    $trim = static fn ($number): string => rtrim(rtrim(number_format((float) $number, 2, '.', ''), '0'), '.');
+@endphp
 <div class="ka-hrd-shell">
     <div class="ka-hrd-toolbar">
         <div>
@@ -17,44 +20,68 @@
         @if ($errors->any())
             <div class="alert alert-danger py-2">@foreach ($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
         @endif
+
+        @foreach ($criteria as $criterion)
+            <div class="card custom-card ka-card mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+                        <div>
+                            <h5 class="mb-0">{{ $criterion->code }} · {{ $criterion->name }}</h5>
+                            <div class="ka-hrd-meta">{{ $criterion->type === 'benefit' ? 'Benefit (makin besar makin baik)' : 'Cost (makin kecil makin baik)' }} · satuan {{ $criterion->unit }}</div>
+                        </div>
+                        <div class="d-flex align-items-end gap-3">
+                            <div>
+                                <label class="ka-hrd-meta mb-0" for="weight-{{ $criterion->code }}">Bobot (%)</label>
+                                <input id="weight-{{ $criterion->code }}" type="number" step="0.01" min="0" max="100" name="weights[{{ $criterion->code }}]" value="{{ old('weights.'.$criterion->code, $trim($criterion->weight * 100)) }}" class="form-control saw-weight" data-code="{{ $criterion->code }}" style="width:110px">
+                            </div>
+                            <div class="form-check mb-2">
+                                <input id="active-{{ $criterion->code }}" type="checkbox" class="form-check-input saw-active" data-code="{{ $criterion->code }}" name="active[{{ $criterion->code }}]" value="1" @checked(old('weights') ? old('active.'.$criterion->code) : $criterion->is_active)>
+                                <label class="form-check-label" for="active-{{ $criterion->code }}">Aktif</label>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="ka-hrd-meta mt-2">{{ $criterion->description }}</p>
+                    <div class="row g-2">
+                        @foreach ($criterion->scales as $scale)
+                            <div class="col-6 col-md">
+                                <label class="ka-hrd-meta mb-0" for="scale-{{ $criterion->code }}-{{ $scale->rating }}">Rating {{ $scale->rating }}{{ $scale->rating === 1 ? ' (mulai dari 0)' : '' }}</label>
+                                <input id="scale-{{ $criterion->code }}-{{ $scale->rating }}" type="number" step="0.01" min="0" name="scales[{{ $criterion->code }}][{{ $scale->rating }}]" value="{{ old('scales.'.$criterion->code.'.'.$scale->rating, $trim($scale->min_value)) }}" class="form-control" @readonly($scale->rating === 1)>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        @endforeach
+
         <div class="card custom-card ka-card mb-3">
             <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table ka-table align-middle">
-                        <thead>
-                            <tr>
-                                <th>Kode</th><th>Kriteria</th><th>Jenis</th><th>Satuan</th><th style="width:110px">Bobot (%)</th><th>Aktif</th>
-                                <th colspan="5" class="text-center">Batas bawah nilai untuk rating 1 sampai 5</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($criteria as $criterion)
-                                <tr>
-                                    <td><strong>{{ $criterion->code }}</strong></td>
-                                    <td>{{ $criterion->name }}<div class="ka-hrd-meta">{{ $criterion->description }}</div></td>
-                                    <td>{{ $criterion->type === 'benefit' ? 'Benefit (makin besar makin baik)' : 'Cost (makin kecil makin baik)' }}</td>
-                                    <td>{{ $criterion->unit }}</td>
-                                    <td><input type="number" step="0.01" min="0" max="100" name="weights[{{ $criterion->code }}]" value="{{ old('weights.'.$criterion->code, rtrim(rtrim(number_format($criterion->weight * 100, 2, '.', ''), '0'), '.')) }}" class="form-control"></td>
-                                    <td><input type="checkbox" class="form-check-input" name="active[{{ $criterion->code }}]" value="1" @checked(old('weights') ? old('active.'.$criterion->code) : $criterion->is_active)></td>
-                                    @foreach ($criterion->scales as $scale)
-                                        <td style="min-width:90px">
-                                            <label class="ka-hrd-meta mb-0">Rating {{ $scale->rating }}</label>
-                                            <input type="number" step="0.01" min="0" name="scales[{{ $criterion->code }}][{{ $scale->rating }}]" value="{{ old('scales.'.$criterion->code.'.'.$scale->rating, rtrim(rtrim(number_format($scale->min_value, 2, '.', ''), '0'), '.')) }}" class="form-control" @readonly($scale->rating === 1)>
-                                        </td>
-                                    @endforeach
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
                 <p class="ka-hrd-meta">
-                    Cara membaca: nilai masuk ke rating dengan batas bawah terbesar yang tidak melebihi nilai itu. Rating 1 selalu mulai dari 0.
-                    Pada kriteria benefit rating 5 adalah terbaik (nilai terbesar). Pada kriteria cost rating 1 adalah terbaik (nilai terkecil), sehingga nilai 0 tidak membuat pembagian nol.
-                    Nilai awal adalah usulan dan belum diputuskan.
+                    Cara membaca: nilai masuk ke rating dengan batas bawah terbesar yang tidak melebihi nilai itu. Pada kriteria benefit rating 5 adalah terbaik (nilai terbesar).
+                    Pada kriteria cost rating 1 adalah terbaik (nilai terkecil), sehingga nilai 0 tidak membuat pembagian nol. Nilai awal adalah usulan dan belum diputuskan.
                 </p>
-                <button class="btn btn-primary">Simpan</button>
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <button class="btn btn-primary">Simpan</button>
+                    <span class="ka-hrd-meta">Jumlah bobot kriteria aktif: <strong id="saw-weight-total">-</strong> (harus 100%)</span>
+                </div>
             </div>
         </div>
     </form>
 </div>
+<script>
+    (function () {
+        var total = document.getElementById('saw-weight-total');
+        function update() {
+            var sum = 0;
+            document.querySelectorAll('.saw-weight').forEach(function (input) {
+                var active = document.querySelector('.saw-active[data-code="' + input.dataset.code + '"]');
+                if (active && active.checked) { sum += parseFloat(input.value) || 0; }
+            });
+            sum = Math.round(sum * 100) / 100;
+            total.textContent = sum + '%';
+            total.style.color = Math.abs(sum - 100) > 0.01 ? '#dc3545' : '#198754';
+        }
+        document.querySelectorAll('.saw-weight, .saw-active').forEach(function (el) { el.addEventListener('input', update); el.addEventListener('change', update); });
+        update();
+    })();
+</script>
 @endsection
