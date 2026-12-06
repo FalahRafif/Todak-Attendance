@@ -26,6 +26,9 @@ use Illuminate\Support\Str;
  * Hari terjadwal (hari wajib) ditentukan dari jadwal karyawan (employee_schedules), hari libur (holidays),
  * dan hari berlaku shift (shifts.applicable_days). Kerja pada hari tidak terjadwal tidak masuk kehadiran
  * (C1), tetapi dihitung penuh sebagai lembur (C5).
+ *
+ * Kriteria bonus (kolom `is_bonus`, bawaan: lembur C5) diberi rating dan ditampilkan, tetapi tidak masuk bobot,
+ * nilai V, dan peringkat: fokus penilaian adalah jam kerja, lembur hanya bonus (keputusan pemilik).
  */
 class SawService
 {
@@ -54,7 +57,8 @@ class SawService
             'metric_key' => $criterion->metric_key,
             'unit' => $criterion->unit,
             'type' => $criterion->type,
-            'weight' => (float) $criterion->weight,
+            'weight' => $criterion->is_bonus ? 0.0 : (float) $criterion->weight,
+            'is_bonus' => (bool) $criterion->is_bonus,
             'scales' => $criterion->scales->map(fn ($scale): array => ['rating' => (int) $scale->rating, 'min_value' => (float) $scale->min_value])->values()->all(),
         ])->values()->all();
     }
@@ -86,7 +90,9 @@ class SawService
 
     /**
      * Inti SAW. Masukan: nilai metrik per karyawan. Keluaran: rating, nilai ternormalisasi, dan V per karyawan.
-     * V dibagi jumlah bobot kriteria aktif sehingga tetap benar bila jumlah bobot tidak tepat 1.
+     * V dibagi jumlah bobot kriteria yang masuk skor sehingga tetap benar bila jumlah bobot tidak tepat 1.
+     * Kriteria bonus (`is_bonus`) tetap diberi rating agar dapat ditampilkan, tetapi tidak dinormalkan dan tidak
+     * ikut nilai V maupun peringkat.
      *
      * @param  array<int, array<string, mixed>>  $criteria  bentuk snapshot
      * @param  array<int|string, array<string, mixed>>  $metricsByEmployee
@@ -101,18 +107,19 @@ class SawService
             }
         }
 
+        $scoring = self::scoringCriteria($criteria);
         $extremes = [];
-        foreach ($criteria as $criterion) {
+        foreach ($scoring as $criterion) {
             $column = array_column($ratings, $criterion['code']);
             $extremes[$criterion['code']] = $criterion['type'] === 'benefit' ? max($column ?: [1]) : min($column ?: [1]);
         }
 
-        $weightSum = array_sum(array_column($criteria, 'weight')) ?: 1.0;
+        $weightSum = array_sum(array_column($scoring, 'weight')) ?: 1.0;
         $scored = [];
         foreach ($ratings as $employeeId => $employeeRatings) {
             $normalized = [];
             $total = 0.0;
-            foreach ($criteria as $criterion) {
+            foreach ($scoring as $criterion) {
                 $rating = $employeeRatings[$criterion['code']];
                 $extreme = $extremes[$criterion['code']];
                 $r = $criterion['type'] === 'benefit' ? $rating / $extreme : $extreme / $rating;
@@ -123,6 +130,28 @@ class SawService
         }
 
         return $scored;
+    }
+
+    /**
+     * Kriteria yang masuk nilai V (bukan bonus). Snapshot lama tanpa kunci `is_bonus` dianggap masuk skor.
+     *
+     * @param  array<int, array<string, mixed>>  $criteria
+     * @return array<int, array<string, mixed>>
+     */
+    public static function scoringCriteria(array $criteria): array
+    {
+        return array_values(array_filter($criteria, fn (array $criterion): bool => ! ($criterion['is_bonus'] ?? false)));
+    }
+
+    /**
+     * Kriteria bonus: dihitung dan ditampilkan, tetapi tidak masuk nilai V dan peringkat.
+     *
+     * @param  array<int, array<string, mixed>>  $criteria
+     * @return array<int, array<string, mixed>>
+     */
+    public static function bonusCriteria(array $criteria): array
+    {
+        return array_values(array_filter($criteria, fn (array $criterion): bool => (bool) ($criterion['is_bonus'] ?? false)));
     }
 
     /**
@@ -247,27 +276,39 @@ class SawService
         return SawResult::query()->where('run_id', $run->id)->with(['employee.department', 'employee.position'])->orderBy('rank_no')->orderBy('employee_id')->get()
             ->map(function (SawResult $result) use ($run): array {
                 $row = [$result->rank_no, $result->employee?->employee_number, $result->employee?->full_name, $result->employee?->department?->name, $result->employee?->position?->name, $result->months_counted];
-                foreach ($run->criteria_snapshot as $criterion) {
+                $snapshot = $run->criteria_snapshot;
+                foreach (self::scoringCriteria($snapshot) as $criterion) {
                     $row[] = $result->metrics[$criterion['metric_key']] ?? null;
                     $row[] = $result->ratings[$criterion['code']] ?? null;
                 }
                 $row[] = number_format($result->preference_value, 6, '.', '');
+                foreach (self::bonusCriteria($snapshot) as $criterion) {
+                    $row[] = $result->metrics[$criterion['metric_key']] ?? null;
+                    $row[] = $result->ratings[$criterion['code']] ?? null;
+                }
 
                 return $row;
             })->all();
     }
 
     /**
+     * Urutan kolom: kriteria yang masuk skor, nilai V, lalu kriteria bonus (tidak masuk nilai V).
+     *
      * @return array<int, string>
      */
     public function exportHeaders(SawRun $run): array
     {
         $headers = ['Peringkat', 'NIK', 'Nama Karyawan', 'Departemen', 'Posisi', 'Bulan Dinilai'];
-        foreach ($run->criteria_snapshot as $criterion) {
+        $snapshot = $run->criteria_snapshot;
+        foreach (self::scoringCriteria($snapshot) as $criterion) {
             $headers[] = $criterion['code'].' '.$criterion['name'].' ('.$criterion['unit'].')';
             $headers[] = $criterion['code'].' Rating';
         }
         $headers[] = 'Nilai Preferensi V';
+        foreach (self::bonusCriteria($snapshot) as $criterion) {
+            $headers[] = 'Bonus '.$criterion['code'].' '.$criterion['name'].' ('.$criterion['unit'].')';
+            $headers[] = 'Bonus '.$criterion['code'].' Rating';
+        }
 
         return $headers;
     }

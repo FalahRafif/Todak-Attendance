@@ -84,6 +84,46 @@ class SawScoringTest extends TestCase
         $this->assertEqualsWithDelta(SawService::score($base, $metrics)[2]['v'], SawService::score($scaled, $metrics)[2]['v'], 1e-9);
     }
 
+    public function test_bonus_criterion_is_rated_but_is_left_out_of_v_and_normalization(): void
+    {
+        $scoringOnly = [
+            ['code' => 'A', 'metric_key' => 'a', 'type' => 'benefit', 'weight' => 0.6, 'scales' => $this->scales()],
+            ['code' => 'B', 'metric_key' => 'b', 'type' => 'cost', 'weight' => 0.4, 'scales' => $this->scales()],
+        ];
+        $withBonus = array_merge($scoringOnly, [
+            ['code' => 'O', 'metric_key' => 'o', 'type' => 'benefit', 'weight' => 0.0, 'is_bonus' => true, 'scales' => $this->scales()],
+        ]);
+        $metrics = [
+            1 => ['a' => 40, 'b' => 0, 'o' => 0],
+            2 => ['a' => 20, 'b' => 30, 'o' => 45],
+            3 => ['a' => 10, 'b' => 10, 'o' => 20],
+        ];
+        $metricsWithoutBonus = array_map(fn (array $row): array => ['a' => $row['a'], 'b' => $row['b']], $metrics);
+
+        $scored = SawService::score($withBonus, $metrics);
+        $reference = SawService::score($scoringOnly, $metricsWithoutBonus);
+
+        foreach ([1, 2, 3] as $id) {
+            $this->assertEqualsWithDelta($reference[$id]['v'], $scored[$id]['v'], 1e-9);
+            $this->assertArrayNotHasKey('O', $scored[$id]['normalized']);
+        }
+        $this->assertSame(1, $scored[1]['ratings']['O']);
+        $this->assertSame(5, $scored[2]['ratings']['O']);
+        $this->assertSame(3, $scored[3]['ratings']['O']);
+        $this->assertSame(SawService::rank(array_map(fn (array $row): float => $row['v'], $reference)), SawService::rank(array_map(fn (array $row): float => $row['v'], $scored)));
+    }
+
+    public function test_criteria_without_the_bonus_key_count_as_scoring_and_the_two_lists_partition_the_criteria(): void
+    {
+        $legacy = ['code' => 'A', 'metric_key' => 'a', 'type' => 'benefit', 'weight' => 1.0, 'scales' => $this->scales()];
+        $bonus = ['code' => 'O', 'metric_key' => 'o', 'type' => 'benefit', 'weight' => 0.0, 'is_bonus' => true, 'scales' => $this->scales()];
+
+        $this->assertSame([$legacy], SawService::scoringCriteria([$legacy, $bonus]));
+        $this->assertSame([$bonus], SawService::bonusCriteria([$legacy, $bonus]));
+        $this->assertSame([], SawService::bonusCriteria([$legacy]));
+        $this->assertEqualsWithDelta(1.0, SawService::score([$legacy], [1 => ['a' => 40]])[1]['v'], 1e-9);
+    }
+
     public function test_a_single_assessed_employee_gets_the_maximum_normalized_values(): void
     {
         $criteria = [['code' => 'A', 'metric_key' => 'a', 'type' => 'cost', 'weight' => 1.0, 'scales' => $this->scales()]];

@@ -26,12 +26,14 @@ class SawCriteriaController extends Controller
 
         $payload = $request->validate([
             'weights' => ['required', 'array'],
-            'weights.*' => ['required', 'numeric', 'min:0', 'max:100'],
+            'weights.*' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'scales' => ['required', 'array'],
             'scales.*' => ['required', 'array', 'size:5'],
             'scales.*.*' => ['required', 'numeric', 'min:0'],
             'active' => ['nullable', 'array'],
             'active.*' => ['boolean'],
+            'bonus' => ['nullable', 'array'],
+            'bonus.*' => ['boolean'],
         ]);
 
         $errors = [];
@@ -39,8 +41,13 @@ class SawCriteriaController extends Controller
         $activeCount = 0;
         foreach ($codes as $code) {
             $isActive = ! empty($payload['active'][$code]);
-            if ($isActive) {
+            $isBonus = ! empty($payload['bonus'][$code]);
+            // Kriteria bonus tidak masuk bobot dan nilai V: hanya kriteria aktif yang masuk skor dihitung 100%.
+            if ($isActive && ! $isBonus) {
                 $activeCount++;
+                if (! isset($payload['weights'][$code])) {
+                    $errors["weights.$code"] = "Kriteria $code: bobot wajib diisi (atau tandai sebagai bonus).";
+                }
                 $activeWeightTotal += (float) ($payload['weights'][$code] ?? 0);
             }
             $mins = array_map('floatval', array_values($payload['scales'][$code] ?? []));
@@ -55,9 +62,9 @@ class SawCriteriaController extends Controller
             }
         }
         if ($activeCount === 0) {
-            $errors['active'] = 'Minimal satu kriteria harus aktif.';
+            $errors['active'] = 'Minimal satu kriteria harus aktif dan masuk skor (bukan bonus).';
         } elseif (abs($activeWeightTotal - 100) > 0.01) {
-            $errors['weights'] = 'Jumlah bobot kriteria aktif harus tepat 100% (sekarang '.rtrim(rtrim(number_format($activeWeightTotal, 2, '.', ''), '0'), '.').'%).';
+            $errors['weights'] = 'Jumlah bobot kriteria aktif yang masuk skor (bukan bonus) harus tepat 100% (sekarang '.rtrim(rtrim(number_format($activeWeightTotal, 2, '.', ''), '0'), '.').'%).';
         }
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
@@ -65,14 +72,20 @@ class SawCriteriaController extends Controller
 
         DB::transaction(function () use ($criteria, $payload): void {
             foreach ($criteria as $criterion) {
-                $criterion->update(['weight' => round(((float) $payload['weights'][$criterion->code]) / 100, 4), 'is_active' => ! empty($payload['active'][$criterion->code]), 'updated_by' => auth()->id()]);
+                $isBonus = ! empty($payload['bonus'][$criterion->code]);
+                $criterion->update([
+                    'weight' => $isBonus ? 0 : round(((float) ($payload['weights'][$criterion->code] ?? 0)) / 100, 4),
+                    'is_active' => ! empty($payload['active'][$criterion->code]),
+                    'is_bonus' => $isBonus,
+                    'updated_by' => auth()->id(),
+                ]);
                 $mins = array_values($payload['scales'][$criterion->code]);
                 foreach ($criterion->scales as $scale) {
                     $scale->update(['min_value' => (float) $mins[$scale->rating - 1], 'updated_by' => auth()->id()]);
                 }
             }
         });
-        app(ActivityLogService::class)->log('saw_criteria', 'update', 'HRD update kriteria SAW', null, ['weights' => $payload['weights']]);
+        app(ActivityLogService::class)->log('saw_criteria', 'update', 'HRD update kriteria SAW', null, ['weights' => $payload['weights'], 'bonus' => $payload['bonus'] ?? []]);
 
         return redirect()->route('hrd.saw.criteria')->with('success', 'Kriteria SAW berhasil disimpan. Hasil yang sudah dihitung tidak berubah sampai dihitung ulang.');
     }

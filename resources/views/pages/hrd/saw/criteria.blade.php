@@ -10,7 +10,7 @@
     <div class="ka-hrd-toolbar">
         <div>
             <h2 class="ka-page-title">{{ $title }}</h2>
-            <p class="ka-page-subtitle">Bobot kriteria (jumlah kriteria aktif harus 100%) dan batas bawah tiap rating. Perubahan berlaku pada penghitungan berikutnya; hasil yang sudah dihitung tidak berubah.</p>
+            <p class="ka-page-subtitle">Bobot kriteria (jumlah kriteria aktif yang masuk skor harus 100%) dan batas bawah tiap rating. Kriteria bonus tetap dihitung dan ditampilkan, tetapi tidak masuk bobot, nilai V, dan peringkat. Perubahan berlaku pada penghitungan berikutnya; hasil yang sudah dihitung tidak berubah.</p>
         </div>
     </div>
 
@@ -22,21 +22,28 @@
         @endif
 
         @foreach ($criteria as $criterion)
+            @php
+                $isBonus = old('scales') ? ! empty(old('bonus.'.$criterion->code)) : (bool) $criterion->is_bonus;
+            @endphp
             <div class="card custom-card ka-card mb-3">
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
                         <div>
-                            <h5 class="mb-0">{{ $criterion->code }} · {{ $criterion->name }}</h5>
+                            <h5 class="mb-0">{{ $criterion->code }} · {{ $criterion->name }} @if ($criterion->is_bonus)<span class="badge bg-info text-dark align-middle">Bonus</span>@endif</h5>
                             <div class="ka-hrd-meta">{{ $criterion->type === 'benefit' ? 'Benefit (makin besar makin baik)' : 'Cost (makin kecil makin baik)' }} · satuan {{ $criterion->unit }}</div>
                         </div>
-                        <div class="d-flex align-items-end gap-3">
+                        <div class="d-flex align-items-end gap-3 flex-wrap">
                             <div>
                                 <label class="ka-hrd-meta mb-0" for="weight-{{ $criterion->code }}">Bobot (%)</label>
-                                <input id="weight-{{ $criterion->code }}" type="number" step="0.01" min="0" max="100" name="weights[{{ $criterion->code }}]" value="{{ old('weights.'.$criterion->code, $trim($criterion->weight * 100)) }}" class="form-control saw-weight" data-code="{{ $criterion->code }}" style="width:110px">
+                                <input id="weight-{{ $criterion->code }}" type="number" step="0.01" min="0" max="100" name="weights[{{ $criterion->code }}]" value="{{ $isBonus ? '' : old('weights.'.$criterion->code, $trim($criterion->weight * 100)) }}" class="form-control saw-weight" data-code="{{ $criterion->code }}" style="width:110px" @disabled($isBonus)>
                             </div>
                             <div class="form-check mb-2">
                                 <input id="active-{{ $criterion->code }}" type="checkbox" class="form-check-input saw-active" data-code="{{ $criterion->code }}" name="active[{{ $criterion->code }}]" value="1" @checked(old('weights') ? old('active.'.$criterion->code) : $criterion->is_active)>
                                 <label class="form-check-label" for="active-{{ $criterion->code }}">Aktif</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input id="bonus-{{ $criterion->code }}" type="checkbox" class="form-check-input saw-bonus" data-code="{{ $criterion->code }}" name="bonus[{{ $criterion->code }}]" value="1" @checked($isBonus)>
+                                <label class="form-check-label" for="bonus-{{ $criterion->code }}" title="Tetap dihitung dan ditampilkan, tetapi tidak masuk bobot, nilai V, dan peringkat">Bonus (tanpa bobot)</label>
                             </div>
                         </div>
                     </div>
@@ -61,7 +68,7 @@
                 </p>
                 <div class="d-flex align-items-center gap-3 flex-wrap">
                     <button class="btn btn-primary">Simpan</button>
-                    <span class="ka-hrd-meta">Jumlah bobot kriteria aktif: <strong id="saw-weight-total">-</strong> (harus 100%)</span>
+                    <span class="ka-hrd-meta">Jumlah bobot kriteria aktif yang masuk skor (bukan bonus): <strong id="saw-weight-total">-</strong> (harus 100%)</span>
                 </div>
             </div>
         </div>
@@ -74,13 +81,15 @@
             var sum = 0;
             document.querySelectorAll('.saw-weight').forEach(function (input) {
                 var active = document.querySelector('.saw-active[data-code="' + input.dataset.code + '"]');
-                if (active && active.checked) { sum += parseFloat(input.value) || 0; }
+                var bonus = document.querySelector('.saw-bonus[data-code="' + input.dataset.code + '"]');
+                input.disabled = !!(bonus && bonus.checked);
+                if (active && active.checked && !input.disabled) { sum += parseFloat(input.value) || 0; }
             });
             sum = Math.round(sum * 100) / 100;
             total.textContent = sum + '%';
             total.style.color = Math.abs(sum - 100) > 0.01 ? '#dc3545' : '#198754';
         }
-        document.querySelectorAll('.saw-weight, .saw-active').forEach(function (el) { el.addEventListener('input', update); el.addEventListener('change', update); });
+        document.querySelectorAll('.saw-weight, .saw-active, .saw-bonus').forEach(function (el) { el.addEventListener('input', update); el.addEventListener('change', update); });
         update();
     })();
 </script>

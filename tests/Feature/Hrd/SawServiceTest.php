@@ -68,7 +68,12 @@ class SawServiceTest extends TestCase
         $criteria = SawCriterion::query()->with('scales')->orderBy('sort_order')->get();
 
         $this->assertSame(['C1', 'C2', 'C3', 'C4', 'C5'], $criteria->pluck('code')->all());
-        $this->assertEqualsWithDelta(1.0, $criteria->sum('weight'), 1e-9);
+        // Lembur (C5) adalah bonus tanpa bobot; keempat kriteria lain berjumlah 100% (30/25/20/10 dinormalkan proporsional).
+        $this->assertSame([false, false, false, false, true], $criteria->pluck('is_bonus')->all());
+        $this->assertEqualsWithDelta(1.0, $criteria->where('is_bonus', false)->sum('weight'), 1e-9);
+        $this->assertEqualsWithDelta(0.0, (float) $criteria->firstWhere('code', 'C5')->weight, 1e-9);
+        $this->assertEqualsWithDelta(0.3529, $criteria->firstWhere('code', 'C1')->weight, 1e-9);
+        $this->assertEqualsWithDelta(0.1177, $criteria->firstWhere('code', 'C4')->weight, 1e-9);
         $this->assertSame(['benefit', 'cost', 'cost', 'cost', 'benefit'], $criteria->pluck('type')->all());
         $this->assertTrue($criteria->every(fn (SawCriterion $criterion): bool => $criterion->scales->count() === 5 && (float) $criterion->scales->first()->min_value === 0.0));
     }
@@ -166,9 +171,8 @@ class SawServiceTest extends TestCase
 
         $first = $this->saw->generateMonthly(2026, 11);
         SawCriterion::query()->where('code', 'C1')->update(['weight' => 0.4]);
-        SawCriterion::query()->where('code', 'C5')->update(['weight' => 0.05]);
 
-        $this->assertEqualsWithDelta(0.3, SawRun::query()->find($first->id)->criteria_snapshot[0]['weight'], 1e-9);
+        $this->assertEqualsWithDelta(0.3529, SawRun::query()->find($first->id)->criteria_snapshot[0]['weight'], 1e-9);
 
         $second = $this->saw->generateMonthly(2026, 11);
 
@@ -281,21 +285,89 @@ class SawServiceTest extends TestCase
         $badScale['scales']['C2'][3] = 10;
         $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $badScale)->assertSessionHasErrors('scales.C2');
 
-        $this->assertEqualsWithDelta(0.3, (float) SawCriterion::query()->where('code', 'C1')->value('weight'), 1e-9);
+        $this->assertEqualsWithDelta(0.3529, (float) SawCriterion::query()->where('code', 'C1')->value('weight'), 1e-9);
 
         $good = $valid;
-        $good['weights'] = ['C1' => 40, 'C2' => 20, 'C3' => 20, 'C4' => 10, 'C5' => 10];
+        $good['weights'] = ['C1' => 40, 'C2' => 25, 'C3' => 25, 'C4' => 10, 'C5' => 0];
         $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $good)->assertRedirect(route('hrd.saw.criteria'))->assertSessionHas('success');
         $this->assertEqualsWithDelta(0.4, (float) SawCriterion::query()->where('code', 'C1')->value('weight'), 1e-9);
+        $this->assertTrue((bool) SawCriterion::query()->where('code', 'C5')->value('is_bonus'));
+    }
+
+    public function test_bonus_weight_is_ignored_and_at_least_one_scoring_criterion_is_required(): void
+    {
+        $hrd = $this->makeUser(RoleName::Hrd);
+
+        // Bobot kriteria bonus tidak dihitung dan boleh tidak dikirim (kolom nonaktif di formulir).
+        $withoutBonusWeight = $this->criteriaPayload();
+        $withoutBonusWeight['weights']['C1'] = 40;
+        $withoutBonusWeight['weights']['C2'] = 25;
+        $withoutBonusWeight['weights']['C3'] = 25;
+        $withoutBonusWeight['weights']['C4'] = 10;
+        unset($withoutBonusWeight['weights']['C5']);
+        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $withoutBonusWeight)->assertSessionHasNoErrors();
+
+        // Semua kriteria bonus: tidak ada yang masuk skor.
+        $allBonus = $this->criteriaPayload();
+        foreach (array_keys($allBonus['weights']) as $code) {
+            $allBonus['bonus'][$code] = 1;
+        }
+        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $allBonus)->assertSessionHasErrors('active');
+
+        // Lembur dikembalikan sebagai kriteria berbobot: bobot wajib dan jumlahnya 100%.
+        $scored = $this->criteriaPayload();
+        unset($scored['bonus']['C5']);
+        $scored['weights'] = ['C1' => 30, 'C2' => 25, 'C3' => 20, 'C4' => 10, 'C5' => 15];
+        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $scored)->assertSessionHasNoErrors();
+        $this->assertFalse((bool) SawCriterion::query()->where('code', 'C5')->value('is_bonus'));
+        $this->assertEqualsWithDelta(0.15, (float) SawCriterion::query()->where('code', 'C5')->value('weight'), 1e-9);
+    }
+
+    public function test_overtime_bonus_is_rated_and_shown_but_does_not_change_v_or_rank(): void
+    {
+        $plain = $this->makeEmployee('E-001');
+        $overtime = $this->makeEmployee('E-002');
+        foreach (['2026-11-02', '2026-11-03', '2026-11-05'] as $date) {
+            $this->attendance($plain, $date, '08:00', '17:00');
+            $this->attendance($overtime, $date, '08:00', '17:00');
+        }
+        $this->attendance($overtime, '2026-11-14', '09:00', '15:00'); // Sabtu: lembur penuh 360 menit
+
+        $month = $this->saw->calculateMonth(2026, 11);
+        $first = $month['rows'][$plain->id];
+        $second = $month['rows'][$overtime->id];
+
+        $this->assertSame(360, $second['metrics']['overtime_minutes']);
+        $this->assertSame(0, $first['metrics']['overtime_minutes']);
+        $this->assertGreaterThan($first['ratings']['C5'], $second['ratings']['C5']);
+        $this->assertEqualsWithDelta($first['v'], $second['v'], 1e-9);
+        $this->assertSame($first['rank_no'], $second['rank_no']);
+        $this->assertArrayNotHasKey('C5', $second['normalized']);
+        $this->assertSame([true], array_values(array_unique(array_column(array_filter($month['criteria'], fn (array $criterion): bool => $criterion['code'] === 'C5'), 'is_bonus'))));
+
+        $run = $this->saw->generateMonthly(2026, 11);
+        $headers = $this->saw->exportHeaders($run);
+        $valueIndex = array_search('Nilai Preferensi V', $headers, true);
+        $this->assertNotFalse($valueIndex);
+        $this->assertStringStartsWith('Bonus C5 Lembur', $headers[$valueIndex + 1]);
+        $this->assertCount($valueIndex + 3, $headers);
+        $this->assertCount(count($headers), $this->saw->exportRows($run)[0]);
+
+        $hrd = $this->makeUser(RoleName::Hrd);
+        $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'monthly', 'year' => 2026, 'month' => 11]))
+            ->assertOk()->assertSee('tidak masuk bobot, nilai V, dan peringkat');
     }
 
     /** @return array<string, array<string, mixed>> */
     private function criteriaPayload(): array
     {
-        $payload = ['weights' => [], 'scales' => [], 'active' => []];
+        $payload = ['weights' => [], 'scales' => [], 'active' => [], 'bonus' => []];
         foreach (SawCriterion::query()->with('scales')->get() as $criterion) {
             $payload['weights'][$criterion->code] = (float) $criterion->weight * 100;
             $payload['active'][$criterion->code] = 1;
+            if ($criterion->is_bonus) {
+                $payload['bonus'][$criterion->code] = 1;
+            }
             foreach ($criterion->scales as $scale) {
                 $payload['scales'][$criterion->code][$scale->rating] = (float) $scale->min_value;
             }

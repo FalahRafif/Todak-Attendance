@@ -6,6 +6,8 @@
 @php
     $monthNames = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
     $criteria = $run?->criteria_snapshot ?? [];
+    $scoringCriteria = \App\Services\Hrd\SawService::scoringCriteria($criteria);
+    $bonusCriteria = \App\Services\Hrd\SawService::bonusCriteria($criteria);
     $isAnnual = $type === 'annual';
     $formatRating = static fn ($rating): string => $rating === null ? '-' : rtrim(rtrim(number_format((float) $rating, 2, ',', '.'), '0'), ',');
     $formatValue = static function ($value, string $unit): string {
@@ -79,8 +81,11 @@
                                 </div>
                                 <span class="ka-hrd-pill">V {{ number_format($item->preference_value, 4, ',', '.') }}</span>
                             </div>
-                            @foreach ($criteria as $criterion)
+                            @foreach ($scoringCriteria as $criterion)
                                 <div class="ka-hrd-meta mt-1">{{ $criterion['code'] }} {{ $criterion['name'] }}: {{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} (rating {{ $formatRating($item->ratings[$criterion['code']] ?? null) }})</div>
+                            @endforeach
+                            @foreach ($bonusCriteria as $criterion)
+                                <div class="ka-hrd-meta mt-1">Bonus {{ $criterion['code'] }} {{ $criterion['name'] }}: {{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} (rating {{ $formatRating($item->ratings[$criterion['code']] ?? null) }}, tidak masuk nilai V)</div>
                             @endforeach
                         </div>
                     @endforeach
@@ -91,10 +96,13 @@
                             <tr>
                                 <th>Peringkat</th><th>NIK</th><th>Karyawan</th><th>Departemen</th>
                                 @if ($isAnnual)<th>Bulan</th>@endif
-                                @foreach ($criteria as $criterion)
+                                @foreach ($scoringCriteria as $criterion)
                                     <th title="{{ $criterion['name'] }} ({{ $criterion['type'] === 'benefit' ? 'benefit' : 'cost' }}, bobot {{ rtrim(rtrim(number_format($criterion['weight'] * 100, 2, '.', ''), '0'), '.') }}%)">{{ $criterion['code'] }} {{ $criterion['name'] }}</th>
                                 @endforeach
                                 <th>Nilai V</th>
+                                @foreach ($bonusCriteria as $criterion)
+                                    <th title="Bonus: dihitung dan ditampilkan, tetapi tidak masuk bobot, nilai V, dan peringkat">{{ $criterion['code'] }} {{ $criterion['name'] }} <span class="badge bg-info text-dark">bonus</span></th>
+                                @endforeach
                             </tr>
                         </thead>
                         <tbody>
@@ -105,17 +113,20 @@
                                     <td>{{ $item->employee?->full_name ?? '-' }}</td>
                                     <td>{{ $item->employee?->department?->name ?? '-' }}</td>
                                     @if ($isAnnual)<td>{{ $item->months_counted }}</td>@endif
-                                    @foreach ($criteria as $criterion)
+                                    @foreach ($scoringCriteria as $criterion)
                                         <td>{{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} <span class="badge bg-light text-dark">{{ $formatRating($item->ratings[$criterion['code']] ?? null) }}</span></td>
                                     @endforeach
                                     <td><strong>{{ number_format($item->preference_value, 4, ',', '.') }}</strong></td>
+                                    @foreach ($bonusCriteria as $criterion)
+                                        <td>{{ $formatValue($item->metrics[$criterion['metric_key']] ?? null, $criterion['unit']) }} <span class="badge bg-light text-dark">{{ $formatRating($item->ratings[$criterion['code']] ?? null) }}</span></td>
+                                    @endforeach
                                 </tr>
                             @endforeach
                         </tbody>
                     </table>
                 </div>
                 {{ $items->links() }}
-                <p class="ka-hrd-meta mt-2">Angka kecil di samping nilai adalah rating 1-5. Pada kriteria cost (C2, C3, C4) rating 1 adalah terbaik.</p>
+                <p class="ka-hrd-meta mt-2">Angka kecil di samping nilai adalah rating 1-5. Pada kriteria cost (C2, C3, C4) rating 1 adalah terbaik.@if ($bonusCriteria !== []) Kolom bonus (lembur) dihitung dan ditampilkan sebagai tambahan informasi; tidak masuk bobot, nilai V, dan peringkat.@endif</p>
             @endif
         </div>
     </div>
