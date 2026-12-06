@@ -19,6 +19,12 @@
             <p class="ka-page-subtitle">Pantau status dan lanjutkan aksi absensi hari ini.</p>
         </div>
     </div>
+    @if(!empty($carryoverAttendance))
+    <div class="alert alert-warning d-flex justify-content-between align-items-center gap-3 flex-wrap mb-3" role="alert">
+        <div><strong>Absen pulang belum dilakukan.</strong><div class="small">Absen masuk {{ $carryoverAttendance->attendance_date?->translatedFormat('d M Y') }} pukul {{ $carryoverAttendance->check_in_at?->format('H:i') }} belum ditutup. Anda masih bisa absen pulang untuk hari itu, termasuk setelah lewat tengah malam.</div></div>
+        <a href="{{ route('employee.attendance.check-out') }}" class="btn btn-warning">Absen Pulang</a>
+    </div>
+    @endif
     <div class="card custom-card ka-card ka-today-card mb-3">
         <div class="card-body p-4">
             <div class="d-flex justify-content-between gap-3 flex-wrap mb-3">
