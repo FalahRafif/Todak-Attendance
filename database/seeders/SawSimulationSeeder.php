@@ -16,7 +16,9 @@ use RuntimeException;
  *
  * - Karyawan diberi nomor SIM-001..SIM-030 dan email simNN@simulasi.test; menjalankan ulang menghapus lalu mengisi ulang
  *   hanya baris itu (idempoten). Data lain tidak diubah, kecuali menambah master yang belum ada (departemen, jabatan,
- *   lokasi kerja, shift simulasi, dan hari libur resmi yang belum tercatat).
+ *   shift simulasi, dan hari libur nasional yang belum tercatat).
+ * - Satu kantor: semua karyawan memakai satu lokasi kerja, yaitu lokasi bawaan (is_default) yang sudah ada di database;
+ *   bila belum ada, dibuat "Kantor Simulasi". Cuti bersama tidak didaftarkan sebagai libur (hanya libur nasional).
  * - Jangan jalankan pada database yang dipakai sungguhan tanpa izin pemilik. Ditolak pada lingkungan production.
  *
  *   php artisan db:seed --class=Database\\Seeders\\SawSimulationSeeder
@@ -151,7 +153,8 @@ class SawSimulationSeeder extends Seeder
 
     private function locationId($now): int
     {
-        $id = DB::table('work_locations')->where('name', self::LOCATION_NAME)->where('delete_status', false)->value('id');
+        $id = DB::table('work_locations')->where('delete_status', false)->where('is_active', true)->where('is_default', true)->orderBy('id')->value('id')
+            ?? DB::table('work_locations')->where('name', self::LOCATION_NAME)->where('delete_status', false)->value('id');
 
         return (int) ($id ?? DB::table('work_locations')->insertGetId([
             'uuid' => (string) Str::uuid(),
@@ -204,8 +207,8 @@ class SawSimulationSeeder extends Seeder
     }
 
     /**
-     * Tambah libur resmi yang belum tercatat pada tanggalnya. Cuti bersama dicatat sebagai libur perusahaan (asumsi simulasi:
-     * perusahaan fiktif mengikuti cuti bersama dan tidak memotong kuota cuti tahunan).
+     * Tambah libur nasional yang belum tercatat pada tanggalnya. Cuti bersama tidak didaftarkan; karyawan libur pada hari itu
+     * hanya bila mengajukan cuti.
      *
      * @param  array<int, array{date: string, name: string, type: string}>  $holidays
      */
@@ -222,7 +225,7 @@ class SawSimulationSeeder extends Seeder
                 'holiday_date' => $holiday['date'],
                 'description' => self::HOLIDAY_MARK,
                 'is_national_holiday' => $holiday['type'] === 'national',
-                'is_company_holiday' => $holiday['type'] === 'collective',
+                'is_company_holiday' => false,
                 'delete_status' => false,
                 'created_at' => $now,
                 'updated_at' => $now,

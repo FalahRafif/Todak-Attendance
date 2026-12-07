@@ -54,11 +54,23 @@ class SawSimulationSeederTest extends TestCase
         $this->assertSame(DB::table('leave_request_details')->count() > 0, true);
         $this->assertSame(0, DB::table('leave_request_details')->whereNull('attendance_id')->count(), 'Setiap rincian cuti menaut ke baris absensi');
         $this->assertGreaterThan(0, DB::table('employee_schedules')->where('is_day_off', true)->count());
-        $this->assertSame(21, DB::table('holidays')->whereBetween('holiday_date', ['2025-12-01', '2026-11-30'])->whereRaw('DAYOFWEEK(holiday_date) BETWEEN 2 AND 6')->count());
+        $this->assertSame(13, DB::table('holidays')->whereBetween('holiday_date', ['2025-12-01', '2026-11-30'])->whereRaw('DAYOFWEEK(holiday_date) BETWEEN 2 AND 6')->count());
 
         $this->seed(SawSimulationSeeder::class);
 
         $this->assertSame($first, $this->counts(), 'Menjalankan ulang menghasilkan jumlah yang sama (tanpa baris ganda)');
+    }
+
+    public function test_all_simulated_employees_share_one_office_and_reuse_the_existing_default_location(): void
+    {
+        $locationId = DB::table('work_locations')->insertGetId(['uuid' => (string) \Illuminate\Support\Str::uuid(), 'name' => 'Kantor Utama', 'address' => 'contoh', 'latitude' => -6.3894479, 'longitude' => 106.8262124, 'radius_meter' => 1000, 'is_default' => true, 'is_active' => true, 'delete_status' => false, 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->seed(SawSimulationSeeder::class);
+
+        $this->assertSame([$locationId], DB::table('employees')->where('employee_number', 'like', 'SIM-%')->distinct()->pluck('work_location_id')->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame([$locationId], DB::table('attendances')->distinct()->pluck('work_location_id')->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame(1, DB::table('work_locations')->count(), 'Tidak ada lokasi baru dibuat');
+        $this->assertSame(0, DB::table('holidays')->where('is_company_holiday', true)->count(), 'Cuti bersama tidak didaftarkan sebagai libur');
     }
 
     public function test_seeder_leaves_other_data_untouched(): void

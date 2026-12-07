@@ -193,8 +193,8 @@ class SawSimulationTest extends TestCase
     {
         $weekday = array_filter(OfficialHolidays::all(), fn (array $holiday): bool => ! CarbonImmutable::parse($holiday['date'])->isWeekend());
 
-        $this->assertCount(21, $weekday);
-        $this->assertCount(13, array_filter($weekday, fn (array $holiday): bool => $holiday['type'] === 'national'));
-        $this->assertCount(8, array_filter($weekday, fn (array $holiday): bool => $holiday['type'] === 'collective'));
+        $this->assertCount(13, $weekday);
+        $this->assertSame([], array_filter(OfficialHolidays::all(), fn (array $holiday): bool => $holiday['type'] !== 'national'), 'Cuti bersama tidak didaftarkan sebagai libur');
+        $this->assertCount(8, array_filter(OfficialHolidays::collective(), fn (array $holiday): bool => ! CarbonImmutable::parse($holiday['date'])->isWeekend()), 'Acuan cuti bersama hari kerja tetap 8');
     }
 }

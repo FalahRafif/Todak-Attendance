@@ -8,8 +8,9 @@ namespace Database\Seeders\Simulation;
  * Desember 2025 = SKB No. 1017/2024, 2/2024, 2/2024. Rincian dan cara verifikasi:
  * 02-artikel-ilmiah-0839/kelompok/kerja/rancangan-seeder_v01.md pada repo dokumen.
  *
- * Cuti bersama untuk swasta diatur pimpinan perusahaan (diktum KEENAM SKB 2026); simulasi mengasumsikan
- * perusahaan fiktif mengikutinya sebagai libur perusahaan.
+ * Simulasi hanya memakai libur NASIONAL ({@see self::all()}). Cuti bersama untuk swasta diatur pimpinan perusahaan
+ * (diktum KEENAM SKB 2026), jadi tidak didaftarkan sebagai libur: hari itu hari kerja biasa dan karyawan baru
+ * libur bila mengajukan cuti. Daftar cuti bersama tetap disimpan sebagai acuan di {@see self::collective()}.
  */
 final class OfficialHolidays
 {
@@ -18,9 +19,31 @@ final class OfficialHolidays
     public const COLLECTIVE = 'collective';
 
     /**
+     * Libur nasional saja (dipakai simulasi dan seeder).
+     *
      * @return array<int, array{date: string, name: string, type: string}>
      */
     public static function all(): array
+    {
+        return array_values(array_filter(self::source(), fn (array $holiday): bool => $holiday['type'] === self::NATIONAL));
+    }
+
+    /**
+     * Cuti bersama (acuan saja, tidak dipakai simulasi).
+     *
+     * @return array<int, array{date: string, name: string, type: string}>
+     */
+    public static function collective(): array
+    {
+        return array_values(array_filter(self::source(), fn (array $holiday): bool => $holiday['type'] === self::COLLECTIVE));
+    }
+
+    /**
+     * Daftar lengkap hasil verifikasi lampiran SKB (libur nasional dan cuti bersama).
+     *
+     * @return array<int, array{date: string, name: string, type: string}>
+     */
+    private static function source(): array
     {
         return [
             ['date' => '2025-12-25', 'name' => 'Kelahiran Yesus Kristus', 'type' => self::NATIONAL],
