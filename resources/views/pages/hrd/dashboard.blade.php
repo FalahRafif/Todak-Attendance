@@ -23,5 +23,22 @@
             <div class="table-responsive ka-hrd-table"><table class="table ka-table"><thead><tr><th>Karyawan</th><th>Departemen</th><th>Masuk</th><th>Pulang</th><th>Telat</th><th>Status</th></tr></thead><tbody>@forelse($recentAttendances as $item)<tr><td>{{ $item->employee?->full_name ?? '-' }}</td><td>{{ $item->employee?->department?->name ?? '-' }}</td><td>{{ $item->check_in_at?->format('H:i') ?? '-' }}</td><td>{{ $item->check_out_at?->format('H:i') ?? '-' }}</td><td>{{ $item->late_minutes }} menit</td><td>{{ friendly_label($item->status?->description) }}</td></tr>@empty<tr><td colspan="6" class="text-center text-muted py-4">Belum ada data.</td></tr>@endforelse</tbody></table></div>
         </div>
     </div>
+    <div class="card custom-card ka-card mt-3">
+        <div class="ka-card-header">
+            <h5 class="mb-0">Peringkat Kedisiplinan Teratas @if ($latestSawRun)<span class="ka-hrd-meta">({{ \Illuminate\Support\Carbon::create($latestSawRun->year, $latestSawRun->month, 1)->locale('id')->translatedFormat('F Y') }})</span>@endif</h5>
+            <a href="{{ route('hrd.saw.ranking', $latestSawRun ? ['type' => 'monthly', 'year' => $latestSawRun->year, 'month' => $latestSawRun->month] : []) }}" class="btn btn-sm btn-primary">Lihat Peringkat</a>
+        </div>
+        <div class="card-body">
+            @if (! $latestSawRun)
+                <div class="text-center text-muted py-3">Belum ada peringkat bulanan yang dihitung. Buka menu Peringkat Kedisiplinan (SAW).</div>
+            @else
+                <div class="table-responsive"><table class="table ka-table mb-0"><thead><tr><th>Peringkat</th><th>Karyawan</th><th>Departemen</th><th>Nilai V</th></tr></thead><tbody>
+                    @foreach ($topDiscipline as $result)
+                        <tr><td><strong>{{ $result->rank_no }}</strong></td><td>{{ $result->employee?->full_name ?? '-' }}</td><td>{{ $result->employee?->department?->name ?? '-' }}</td><td>{{ number_format($result->preference_value, 4, ',', '.') }}</td></tr>
+                    @endforeach
+                </tbody></table></div>
+            @endif
+        </div>
+    </div>
 </div>
 @endsection
