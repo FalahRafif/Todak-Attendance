@@ -85,10 +85,11 @@ return [
             ],
         ],
         [
-            'section' => 'Penilaian Kinerja',
+            'section' => 'Penilaian Kedisiplinan',
             'items' => [
-                ['label' => 'Peringkat Kinerja (SAW)', 'route_name' => 'saw.ranking', 'active' => ['saw.ranking*'], 'roles' => [RoleName::Hrd->value]],
+                ['label' => 'Peringkat Kedisiplinan (SAW)', 'route_name' => 'saw.ranking', 'active' => ['saw.ranking*'], 'roles' => [RoleName::Hrd->value]],
                 ['label' => 'Kriteria dan Bobot SAW', 'route_name' => 'saw.criteria', 'active' => ['saw.criteria*'], 'roles' => [RoleName::Hrd->value]],
+                ['label' => 'Impor Absensi Fingerprint', 'route_name' => 'attendance-imports', 'active' => ['attendance-imports*'], 'roles' => [RoleName::Hrd->value]],
             ],
         ],
         [
