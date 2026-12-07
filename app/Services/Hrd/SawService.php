@@ -17,11 +17,19 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Penilaian kinerja karyawan dengan metode Simple Additive Weighting (SAW).
+ * Penilaian kedisiplinan karyawan dengan metode Simple Additive Weighting (SAW).
  *
  * Langkah: (1) metrik per karyawan per bulan dari data absensi, (2) rating 1-5 menurut skala kriteria,
- * (3) normalisasi benefit r = x / max dan cost r = min / x pada rating, (4) V = sum(bobot x r),
- * (5) peringkat. Peringkat tahunan = rata-rata V bulanan dari 12 bulan yang berakhir pada bulan terpilih.
+ * (3) normalisasi pada rating: kriteria dengan rating 5 = terbaik (`rating_best_high`, mis. K1-K5) dan kriteria
+ * benefit memakai r = R / R terbesar; kriteria cost lama (rating 1 = terbaik) memakai r = R terkecil / R,
+ * (4) V = jumlah(bobot x r) / jumlah bobot (bobot boleh berupa poin bulat), (5) peringkat.
+ * Peringkat semester dan tahunan = rata-rata V bulanan dari bulan yang punya data absensi dalam periode itu
+ * (tahunan: 12 bulan yang berakhir pada bulan terpilih; semester: Januari-Juni atau Juli-Desember).
+ *
+ * Kriteria kedisiplinan K1-K5 (data nyata, aturan perusahaan): alpa, % hari terlambat, rata-rata menit lewat
+ * toleransi, hutang jam kerja terhadap panjang shift, dan absen tidak lengkap. Terlambat = absen masuk pada atau
+ * setelah jam masuk shift + toleransi (dibandingkan per menit). Hari WFH dan dinas luar dihitung hadir tetapi tidak
+ * dinilai pada K2-K5. Hari setelah hari ini tidak dinilai.
  *
  * Hari terjadwal (hari wajib) ditentukan dari jadwal karyawan (employee_schedules), hari libur (holidays),
  * dan hari berlaku shift (shifts.applicable_days). Kerja pada hari tidak terjadwal tidak masuk kehadiran
@@ -33,6 +41,13 @@ use Illuminate\Support\Str;
 class SawService
 {
     public const DEFAULT_OVERTIME_MIN_MINUTES = 30;
+
+    /** Mode kerja di luar kantor: hadir, tetapi jam masuk dan durasinya tidak dinilai (K2-K5). */
+    public const OFFSITE_WORK_MODES = ['wfh', 'business_trip', 'outside_meeting', 'client_visit'];
+
+    /** Metrik yang dijumlahkan untuk periode lebih dari satu bulan. */
+    private const SUMMABLE = ['late_early_minutes', 'incomplete_days', 'sick_permission_days', 'overtime_minutes', 'scheduled_days', 'leave_days', 'present_days', 'required_days', 'absent_days', 'overtime_days',
+        'office_days', 'checkin_office_days', 'offsite_days', 'active_days', 'late_days', 'late_minutes_total', 'work_debt_minutes', 'extra_minutes', 'work_minutes'];
 
     /**
      * @return Collection<int, SawCriterion>
@@ -57,6 +72,7 @@ class SawService
             'metric_key' => $criterion->metric_key,
             'unit' => $criterion->unit,
             'type' => $criterion->type,
+            'rating_best_high' => (bool) $criterion->rating_best_high,
             'weight' => $criterion->is_bonus ? 0.0 : (float) $criterion->weight,
             'is_bonus' => (bool) $criterion->is_bonus,
             'scales' => $criterion->scales->map(fn ($scale): array => ['rating' => (int) $scale->rating, 'min_value' => (float) $scale->min_value])->values()->all(),
@@ -111,7 +127,7 @@ class SawService
         $extremes = [];
         foreach ($scoring as $criterion) {
             $column = array_column($ratings, $criterion['code']);
-            $extremes[$criterion['code']] = $criterion['type'] === 'benefit' ? max($column ?: [1]) : min($column ?: [1]);
+            $extremes[$criterion['code']] = self::normalizesByMaximum($criterion) ? max($column ?: [1]) : min($column ?: [1]);
         }
 
         $weightSum = array_sum(array_column($scoring, 'weight')) ?: 1.0;
@@ -122,7 +138,7 @@ class SawService
             foreach ($scoring as $criterion) {
                 $rating = $employeeRatings[$criterion['code']];
                 $extreme = $extremes[$criterion['code']];
-                $r = $criterion['type'] === 'benefit' ? $rating / $extreme : $extreme / $rating;
+                $r = self::normalizesByMaximum($criterion) ? $rating / $extreme : $extreme / $rating;
                 $normalized[$criterion['code']] = round($r, 6);
                 $total += $criterion['weight'] * $r;
             }
@@ -130,6 +146,16 @@ class SawService
         }
 
         return $scored;
+    }
+
+    /**
+     * r = R / R terbesar untuk kriteria benefit dan kriteria yang rating 5-nya terbaik; selain itu r = R terkecil / R.
+     *
+     * @param  array<string, mixed>  $criterion
+     */
+    public static function normalizesByMaximum(array $criterion): bool
+    {
+        return $criterion['type'] === 'benefit' || (bool) ($criterion['rating_best_high'] ?? false);
     }
 
     /**
@@ -191,7 +217,7 @@ class SawService
         $end = $start->copy()->endOfMonth()->startOfDay();
         $criteria ??= $this->criteriaSnapshot($this->activeCriteria());
 
-        $employees = $this->assessableEmployees($start, $end);
+        $employees = $this->hasAttendanceData($start, $end) ? $this->assessableEmployees($start, $end) : collect();
         $metrics = array_filter($this->collectMetrics($employees, $start, $end), fn (array $item): bool => $item['required_days'] > 0);
         $scored = self::score($criteria, $metrics);
         $ranks = self::rank(array_map(fn (array $item): float => $item['v'], $scored));
@@ -207,33 +233,59 @@ class SawService
 
     /**
      * Hitung peringkat tahunan: rata-rata V bulanan dari 12 bulan yang berakhir pada $endYear-$endMonth.
-     * Karyawan yang tidak dapat dinilai pada suatu bulan (tanpa hari wajib) dilewati bulan itu saja.
      *
      * @return array{start: Carbon, end: Carbon, criteria: array<int, array<string, mixed>>, rows: array<int, array<string, mixed>>, months: int}
      */
     public function calculateAnnual(int $endYear, int $endMonth, ?array $criteria = null): array
     {
-        $criteria ??= $this->criteriaSnapshot($this->activeCriteria());
         $lastMonth = Carbon::create($endYear, $endMonth, 1)->startOfDay();
-        $firstMonth = $lastMonth->copy()->subMonthsNoOverflow(11);
+
+        return $this->calculateSpan($lastMonth->copy()->subMonthsNoOverflow(11), $lastMonth, $criteria);
+    }
+
+    /**
+     * Hitung peringkat semester: semester 1 = Januari-Juni, semester 2 = Juli-Desember.
+     *
+     * @return array{start: Carbon, end: Carbon, criteria: array<int, array<string, mixed>>, rows: array<int, array<string, mixed>>, months: int}
+     */
+    public function calculateSemester(int $year, int $semester, ?array $criteria = null): array
+    {
+        $firstMonth = Carbon::create($year, $semester === 2 ? 7 : 1, 1)->startOfDay();
+
+        return $this->calculateSpan($firstMonth, $firstMonth->copy()->addMonthsNoOverflow(5), $criteria);
+    }
+
+    /**
+     * Rata-rata V bulanan dari $firstMonth sampai $lastMonth. Bulan tanpa data absensi sama sekali dan bulan setelah
+     * bulan ini dilewati; karyawan yang tidak dapat dinilai pada suatu bulan (tanpa hari wajib) dilewati bulan itu saja.
+     * Metrik ditampilkan sebagai jumlah periode; persentase dan rata-rata dihitung ulang dari jumlahnya.
+     *
+     * @return array{start: Carbon, end: Carbon, criteria: array<int, array<string, mixed>>, rows: array<int, array<string, mixed>>, months: int}
+     */
+    public function calculateSpan(Carbon $firstMonth, Carbon $lastMonth, ?array $criteria = null): array
+    {
+        $criteria ??= $this->criteriaSnapshot($this->activeCriteria());
+        $currentMonth = now()->startOfMonth()->startOfDay();
 
         $perEmployee = [];
         foreach (CarbonPeriod::create($firstMonth, '1 month', $lastMonth) as $monthStart) {
+            if ($monthStart->gt($currentMonth)) {
+                break;
+            }
             $month = $this->calculateMonth($monthStart->year, $monthStart->month, $criteria);
             foreach ($month['rows'] as $employeeId => $row) {
                 $perEmployee[$employeeId][$monthStart->format('Y-m')] = $row;
             }
         }
 
-        $summable = ['late_early_minutes', 'incomplete_days', 'sick_permission_days', 'overtime_minutes', 'scheduled_days', 'leave_days', 'present_days', 'required_days', 'absent_days', 'overtime_days'];
         $rows = [];
         foreach ($perEmployee as $employeeId => $months) {
-            $metrics = array_fill_keys($summable, 0);
+            $metrics = array_fill_keys(self::SUMMABLE, 0);
             $ratingSums = array_fill_keys(array_column($criteria, 'code'), 0);
             $monthlyValues = [];
             foreach ($months as $label => $row) {
-                foreach ($summable as $key) {
-                    $metrics[$key] += $row['metrics'][$key];
+                foreach (self::SUMMABLE as $key) {
+                    $metrics[$key] += $row['metrics'][$key] ?? 0;
                 }
                 foreach ($row['ratings'] as $code => $rating) {
                     $ratingSums[$code] += $rating;
@@ -241,8 +293,7 @@ class SawService
                 $monthlyValues[$label] = $row['v'];
             }
             $count = count($months);
-            $metrics['attendance_rate'] = $metrics['required_days'] > 0 ? round($metrics['present_days'] / $metrics['required_days'] * 100, 2) : null;
-            $rows[(int) $employeeId] = ['employee_id' => (int) $employeeId, 'months_counted' => $count, 'metrics' => $metrics, 'ratings' => array_map(fn ($sum): float => round($sum / $count, 2), $ratingSums), 'normalized' => null, 'monthly_values' => $monthlyValues, 'v' => round(array_sum($monthlyValues) / $count, 6)];
+            $rows[(int) $employeeId] = ['employee_id' => (int) $employeeId, 'months_counted' => $count, 'metrics' => self::derivedMetrics($metrics), 'ratings' => array_map(fn ($sum): float => round($sum / $count, 2), $ratingSums), 'normalized' => null, 'monthly_values' => $monthlyValues, 'v' => round(array_sum($monthlyValues) / $count, 6)];
         }
 
         $ranks = self::rank(array_map(fn (array $row): float => $row['v'], $rows));
@@ -251,7 +302,27 @@ class SawService
         }
         uasort($rows, fn (array $a, array $b): int => [$a['rank_no'], $a['employee_id']] <=> [$b['rank_no'], $b['employee_id']]);
 
-        return ['start' => $firstMonth, 'end' => $lastMonth->copy()->endOfMonth()->startOfDay(), 'criteria' => $criteria, 'rows' => $rows, 'months' => 12];
+        $months = $firstMonth->diffInMonths($lastMonth) + 1;
+
+        return ['start' => $firstMonth->copy(), 'end' => $lastMonth->copy()->endOfMonth()->startOfDay(), 'criteria' => $criteria, 'rows' => $rows, 'months' => (int) round($months)];
+    }
+
+    /**
+     * Lengkapi metrik turunan (persentase, rata-rata, jam) dari metrik dasar berupa hitungan hari dan menit.
+     *
+     * @param  array<string, int|float>  $base
+     * @return array<string, mixed>
+     */
+    public static function derivedMetrics(array $base): array
+    {
+        $base['attendance_rate'] = $base['required_days'] > 0 ? round($base['present_days'] / $base['required_days'] * 100, 2) : null;
+        $base['late_day_rate'] = $base['checkin_office_days'] > 0 ? round($base['late_days'] / $base['checkin_office_days'] * 100, 2) : 0.0;
+        $base['late_minutes_avg'] = $base['late_days'] > 0 ? round($base['late_minutes_total'] / $base['late_days'], 2) : 0.0;
+        $base['work_debt_hours'] = round($base['work_debt_minutes'] / 60, 2);
+        $base['extra_hours'] = round($base['extra_minutes'] / 60, 2);
+        $base['work_hours'] = round($base['work_minutes'] / 60, 2);
+
+        return $base;
     }
 
     public function generateMonthly(int $year, int $month): SawRun
@@ -269,13 +340,33 @@ class SawService
     }
 
     /**
+     * Semester disimpan dengan bulan akhirnya: 6 (Januari-Juni) atau 12 (Juli-Desember).
+     */
+    public function generateSemester(int $year, int $semester): SawRun
+    {
+        $result = $this->calculateSemester($year, $semester);
+
+        return $this->persist(SawRun::PERIOD_SEMESTER, $year, $semester === 2 ? 12 : 6, 6, $result);
+    }
+
+    /**
+     * Ada data absensi (baris apa pun) pada rentang tanggal. Bulan tanpa data sama sekali tidak dinilai, agar bulan
+     * sebelum data mulai dicatat atau diimpor tidak terbaca sebagai alpa sebulan penuh.
+     */
+    public function hasAttendanceData(Carbon $start, Carbon $end): bool
+    {
+        return Attendance::query()->whereDate('attendance_date', '>=', $start->toDateString())->whereDate('attendance_date', '<=', $end->toDateString())->exists();
+    }
+
+    /**
      * @return array<int, array<int, mixed>>
      */
     public function exportRows(SawRun $run): array
     {
         return SawResult::query()->where('run_id', $run->id)->with(['employee.department', 'employee.position'])->orderBy('rank_no')->orderBy('employee_id')->get()
             ->map(function (SawResult $result) use ($run): array {
-                $row = [$result->rank_no, $result->employee?->employee_number, $result->employee?->full_name, $result->employee?->department?->name, $result->employee?->position?->name, $result->months_counted];
+                $metrics = $result->metrics;
+                $row = [$result->rank_no, $result->employee?->employee_number, $result->employee?->full_name, $result->employee?->department?->name, $result->employee?->position?->name, $metrics['active_days'] ?? null, $metrics['work_hours'] ?? null];
                 $snapshot = $run->criteria_snapshot;
                 foreach (self::scoringCriteria($snapshot) as $criterion) {
                     $row[] = $result->metrics[$criterion['metric_key']] ?? null;
@@ -286,6 +377,7 @@ class SawService
                     $row[] = $result->metrics[$criterion['metric_key']] ?? null;
                     $row[] = $result->ratings[$criterion['code']] ?? null;
                 }
+                array_push($row, $metrics['extra_hours'] ?? null, $metrics['offsite_days'] ?? null, $metrics['leave_days'] ?? null, $metrics['sick_permission_days'] ?? null, $result->months_counted);
 
                 return $row;
             })->all();
@@ -298,7 +390,7 @@ class SawService
      */
     public function exportHeaders(SawRun $run): array
     {
-        $headers = ['Peringkat', 'NIK', 'Nama Karyawan', 'Departemen', 'Posisi', 'Bulan Dinilai'];
+        $headers = ['Peringkat', 'NIK', 'Nama Karyawan', 'Departemen', 'Posisi', 'Hari Kerja Aktif', 'Total Jam Kerja'];
         $snapshot = $run->criteria_snapshot;
         foreach (self::scoringCriteria($snapshot) as $criterion) {
             $headers[] = $criterion['code'].' '.$criterion['name'].' ('.$criterion['unit'].')';
@@ -309,6 +401,7 @@ class SawService
             $headers[] = 'Bonus '.$criterion['code'].' '.$criterion['name'].' ('.$criterion['unit'].')';
             $headers[] = 'Bonus '.$criterion['code'].' Rating';
         }
+        array_push($headers, 'Jam Lebih (informasi)', 'WFH/Dinas Luar (hari)', 'Cuti (hari)', 'Sakit/Izin (hari)', 'Bulan Dinilai');
 
         return $headers;
     }
@@ -344,7 +437,7 @@ class SawService
         }
 
         $ids = $employees->pluck('id')->all();
-        $attendances = Attendance::query()->with(['status', 'shift'])->whereIn('employee_id', $ids)
+        $attendances = Attendance::query()->with(['status', 'shift', 'checkInWorkMode', 'checkOutWorkMode'])->whereIn('employee_id', $ids)
             ->whereDate('attendance_date', '>=', $start->toDateString())->whereDate('attendance_date', '<=', $end->toDateString())
             ->get()->groupBy('employee_id');
         $schedules = EmployeeSchedule::query()->whereIn('employee_id', $ids)
@@ -373,74 +466,139 @@ class SawService
      */
     private function employeeMetrics(Employee $employee, CarbonPeriod $period, Collection $attendancesByDate, Collection $schedules, array $holidays, int $overtimeMin, Carbon $today): array
     {
-        $scheduledDays = 0;
-        $leaveDays = 0;
-        $sickPermissionDays = 0;
-        $presentDays = 0;
-        $lateEarlyMinutes = 0;
-        $incompleteDays = 0;
-        $overtimeMinutes = 0;
-        $overtimeDays = 0;
+        $count = array_fill_keys(self::SUMMABLE, 0);
 
         foreach ($period as $date) {
+            if ($date->gt($today)) {
+                break;
+            }
             $key = $date->toDateString();
             $attendance = $attendancesByDate->get($key);
             $status = $attendance?->status?->description;
 
             if ($this->isScheduledDay($employee, $date, $schedules->get($employee->id.'|'.$key), isset($holidays[$key]))) {
-                $scheduledDays++;
+                $count['scheduled_days']++;
                 if ($attendance === null) {
                     continue;
                 }
                 if ($status === 'leave') {
-                    $leaveDays++;
+                    $count['leave_days']++;
 
                     continue;
                 }
                 if (in_array($status, ['sick', 'permission'], true)) {
-                    $sickPermissionDays++;
+                    $count['sick_permission_days']++;
 
                     continue;
                 }
-                if ($attendance->check_in_at === null) {
+                $hasIn = $attendance->check_in_at !== null;
+                $hasOut = $attendance->check_out_at !== null;
+                $offsite = $this->isOffsite($attendance);
+                if (! $hasIn && ! $hasOut && ! $offsite) {
                     continue;
                 }
 
-                $presentDays++;
-                $lateEarlyMinutes += (int) $attendance->late_minutes + (int) $attendance->early_leave_minutes;
-                if ($attendance->check_out_at === null) {
-                    if (! $date->isSameDay($today)) {
-                        $incompleteDays++;
+                $count['present_days']++;
+                if ($offsite) {
+                    $count['offsite_days']++;
+                    if ($hasIn && $hasOut) {
+                        $count['work_minutes'] += $this->durationMinutes($attendance);
                     }
 
                     continue;
                 }
+
+                $count['office_days']++;
+                $count['late_early_minutes'] += (int) $attendance->late_minutes + (int) $attendance->early_leave_minutes;
+                $shift = $attendance->shift ?? $employee->shift;
+                if ($hasIn) {
+                    $count['checkin_office_days']++;
+                    $late = $this->minutesAfterTolerance($attendance, $shift);
+                    if ($late !== null && $late >= 0) {
+                        $count['late_days']++;
+                        $count['late_minutes_total'] += $late;
+                    }
+                }
+                if (! $hasIn || ! $hasOut) {
+                    if (! $date->isSameDay($today)) {
+                        $count['incomplete_days']++;
+                    }
+
+                    continue;
+                }
+
+                $duration = $this->durationMinutes($attendance);
+                $count['work_minutes'] += $duration;
+                $target = $this->shiftLengthMinutes($shift);
+                if ($target !== null) {
+                    $count['work_debt_minutes'] += max(0, $target - $duration);
+                    $count['extra_minutes'] += max(0, $duration - $target);
+                }
                 $extra = $this->overtimeAfterShift($attendance, $employee);
                 if ($extra >= $overtimeMin) {
-                    $overtimeMinutes += $extra;
-                    $overtimeDays++;
+                    $count['overtime_minutes'] += $extra;
+                    $count['overtime_days']++;
                 }
             } elseif ($attendance !== null && $attendance->check_in_at !== null && $attendance->check_out_at !== null) {
-                $overtimeMinutes += max(0, intdiv($attendance->check_out_at->getTimestamp() - $attendance->check_in_at->getTimestamp(), 60));
-                $overtimeDays++;
+                $count['overtime_minutes'] += max(0, $this->durationMinutes($attendance));
+                $count['overtime_days']++;
             }
         }
 
-        $requiredDays = $scheduledDays - $leaveDays - $sickPermissionDays;
+        $requiredDays = $count['scheduled_days'] - $count['leave_days'] - $count['sick_permission_days'];
+        $count['required_days'] = max(0, $requiredDays);
+        $count['absent_days'] = max(0, $requiredDays - $count['present_days']);
+        $count['active_days'] = $count['present_days'];
 
-        return [
-            'attendance_rate' => $requiredDays > 0 ? round($presentDays / $requiredDays * 100, 2) : null,
-            'late_early_minutes' => $lateEarlyMinutes,
-            'incomplete_days' => $incompleteDays,
-            'sick_permission_days' => $sickPermissionDays,
-            'overtime_minutes' => $overtimeMinutes,
-            'scheduled_days' => $scheduledDays,
-            'leave_days' => $leaveDays,
-            'present_days' => $presentDays,
-            'required_days' => max(0, $requiredDays),
-            'absent_days' => max(0, $requiredDays - $presentDays),
-            'overtime_days' => $overtimeDays,
-        ];
+        return self::derivedMetrics($count);
+    }
+
+    /**
+     * WFH, dinas luar, meeting luar, atau kunjungan klien menurut mode kerja absen masuk (atau absen pulang bila
+     * absen masuk kosong).
+     */
+    private function isOffsite(Attendance $attendance): bool
+    {
+        $mode = $attendance->checkInWorkMode?->description ?? ($attendance->check_in_at === null ? $attendance->checkOutWorkMode?->description : null);
+
+        return in_array($mode, self::OFFSITE_WORK_MODES, true);
+    }
+
+    /**
+     * Menit absen masuk setelah batas jam masuk shift + toleransi, dibandingkan per menit (detik diabaikan).
+     * Negatif = tepat waktu; 0 = tepat pada batas (sudah terlambat menurut aturan perusahaan); null = tanpa shift.
+     */
+    private function minutesAfterTolerance(Attendance $attendance, $shift): ?int
+    {
+        if ($shift === null || $shift->start_time === null || $attendance->check_in_at === null) {
+            return null;
+        }
+        $limit = Carbon::parse($attendance->attendance_date->toDateString().' '.$shift->start_time)->addMinutes((int) $shift->late_tolerance_minutes);
+        $checkIn = $attendance->check_in_at->copy()->startOfMinute();
+
+        return $checkIn->lt($limit) ? -1 : intdiv($checkIn->getTimestamp() - $limit->getTimestamp(), 60);
+    }
+
+    /**
+     * Panjang shift dalam menit = target durasi kerja harian (shift 08.00-17.00 = 540 menit = 9 jam).
+     */
+    private function shiftLengthMinutes($shift): ?int
+    {
+        if ($shift === null || $shift->start_time === null || $shift->end_time === null) {
+            return null;
+        }
+        $start = Carbon::parse('2000-01-01 '.$shift->start_time);
+        $end = Carbon::parse('2000-01-01 '.$shift->end_time);
+        if ($end->lte($start)) {
+            $end->addDay();
+        }
+
+        return intdiv($end->getTimestamp() - $start->getTimestamp(), 60);
+    }
+
+    private function durationMinutes(Attendance $attendance): int
+    {
+        return max(0, intdiv($attendance->check_out_at->copy()->startOfMinute()->getTimestamp() - $attendance->check_in_at->copy()->startOfMinute()->getTimestamp(), 60));
     }
 
     private function isScheduledDay(Employee $employee, Carbon $date, ?EmployeeSchedule $schedule, bool $isHoliday): bool
