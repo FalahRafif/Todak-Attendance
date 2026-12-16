@@ -49,6 +49,7 @@ class AttendanceImportController extends Controller
 
         return redirect()->route('hrd.attendance-imports')
             ->with('import_result', $summary)
-            ->with('success', $dryRun ? 'Uji coba selesai; tidak ada data yang disimpan.' : 'Impor selesai.');
+            ->with('success', $dryRun ? 'Uji coba selesai; tidak ada data yang disimpan.' : 'Impor selesai.')
+            ->withFragment('hasil-impor');
     }
 }
