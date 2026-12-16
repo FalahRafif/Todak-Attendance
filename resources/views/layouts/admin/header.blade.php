@@ -587,7 +587,8 @@
                                         alt="img"
                                         width="32"
                                         height="32"
-                                        class="rounded-circle"
+                                        class="rounded-circle flex-shrink-0"
+                                        style="width:32px;height:32px;min-width:32px;padding:0;object-fit:cover"
                                         onerror="this.onerror=null;this.src='{{ asset('assets/images/faces/2.jpg') }}';">
                                 </div>
                                 <div class="d-xl-block d-none">
