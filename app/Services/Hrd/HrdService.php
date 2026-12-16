@@ -21,6 +21,7 @@ use App\Models\Setting;
 use App\Models\Shift;
 use App\Models\WorkLocation;
 use App\Services\ActivityLogService;
+use App\Support\DateRange;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -29,22 +30,29 @@ use Illuminate\Support\Str;
 
 class HrdService
 {
-    public function dashboardData(): array
+    public function dashboardData(Request $request): array
     {
-        $today = today();
+        // bawaan hari ini; antrean persetujuan dan peringkat SAW tidak ikut periode
+        $range = DateRange::fromRequest($request, DateRange::DAY);
 
         return [
             'title' => 'Dashboard HRD',
+            'range' => $range,
             'totalEmployees' => Employee::query()->where('is_active', true)->count(),
-            'todayAttendances' => Attendance::query()->whereHas('employee')->whereDate('attendance_date', $today)->count(),
-            'lateAttendances' => Attendance::query()->whereHas('employee')->whereDate('attendance_date', $today)->where('late_minutes', '>', 0)->count(),
-            'outsideRadiusAttendances' => $this->outsideRadiusQuery()->whereDate('attendance_date', $today)->count(),
+            'attendanceCount' => $this->inRange(Attendance::query()->whereHas('employee'), $range)->count(),
+            'lateAttendances' => $this->inRange(Attendance::query()->whereHas('employee'), $range)->where('late_minutes', '>', 0)->count(),
+            'outsideRadiusAttendances' => $this->inRange($this->outsideRadiusQuery(), $range)->count(),
             'pendingLeaves' => LeaveRequest::query()->whereHas('employee')->where('status_id', $this->approvalStatusId('pending'))->count(),
             'pendingCorrections' => AttendanceCorrectionRequest::query()->whereHas('employee')->where('status_id', $this->approvalStatusId('pending'))->count(),
-            'recentAttendances' => $this->attendanceBaseQuery()->whereDate('attendance_date', $today)->latest('attendance_date')->limit(8)->get(),
+            'recentAttendances' => $this->inRange($this->attendanceBaseQuery(), $range)->latest('attendance_date')->limit(8)->get(),
             'latestSawRun' => $latestRun = $this->latestMonthlySawRun(),
             'topDiscipline' => $latestRun?->results()->with('employee.department')->orderBy('rank_no')->limit(5)->get() ?? collect(),
         ];
+    }
+
+    private function inRange($query, DateRange $range)
+    {
+        return $query->whereDate('attendance_date', '>=', $range->start)->whereDate('attendance_date', '<=', $range->end);
     }
 
     /**
@@ -115,21 +123,6 @@ class HrdService
         ];
     }
 
-    public function notCheckedInPageData(Request $request): array
-    {
-        $date = $this->filterDate($request);
-        $checkedInEmployeeIds = Attendance::query()->whereDate('attendance_date', $date)->pluck('employee_id');
-        $dayOffEmployeeIds = EmployeeSchedule::query()->whereDate('schedule_date', $date)->where('is_day_off', true)->pluck('employee_id');
-        $approvedLeaveEmployeeIds = LeaveRequest::query()->where('status_id', $this->approvalStatusId('approved'))->whereDate('start_date', '<=', $date)->whereDate('end_date', '>=', $date)->pluck('employee_id');
-        $isHoliday = Holiday::query()->whereDate('holiday_date', $date)->exists();
-
-        return [
-            'title' => 'Belum Absen Masuk',
-            'items' => $isHoliday ? Employee::query()->whereRaw('1 = 0')->paginate(15)->withQueryString() : Employee::query()->with(['department', 'position', 'workLocation', 'shift'])->where('is_active', true)->whereNotIn('id', $checkedInEmployeeIds)->whereNotIn('id', $dayOffEmployeeIds)->whereNotIn('id', $approvedLeaveEmployeeIds)->orderBy('full_name')->paginate(15)->withQueryString(),
-            'date' => $date,
-        ];
-    }
-
     public function attendanceDetailData(int $id): array
     {
         $item = $this->attendanceBaseQuery()->with(['logs', 'checkInPhoto', 'checkOutPhoto', 'checkInWorkMode', 'checkOutWorkMode'])->findOrFail($id);
@@ -192,15 +185,15 @@ class HrdService
 
     public function leaveRequestListData(Request $request): array
     {
+        $range = DateRange::fromRequest($request);
         $query = LeaveRequest::query()->whereHas('employee')->with(['employee.department', 'leaveType', 'status']);
         $query->when($request->filled('status_id'), fn ($q) => $q->where('status_id', $request->integer('status_id')))
             ->when($request->filled('leave_type_id'), fn ($q) => $q->where('leave_type_id', $request->integer('leave_type_id')))
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('department_id', $request->integer('department_id'))))
-            ->when($request->filled('start_date_from'), fn ($q) => $q->whereDate('start_date', '>=', $request->input('start_date_from')))
-            ->when($request->filled('start_date_to'), fn ($q) => $q->whereDate('start_date', '<=', $request->input('start_date_to')))
+            ->when($range->start !== null, fn ($q) => $q->whereDate('end_date', '>=', $range->start)->whereDate('start_date', '<=', $range->end))
             ->when($request->filled('keyword'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('full_name', 'like', '%'.$request->input('keyword').'%')));
 
-        return ['title' => 'Pengajuan Izin/Cuti', 'items' => $query->latest('created_at')->paginate(15)->withQueryString(), 'statuses' => Reference::query()->whereIn('description', ['pending', 'approved', 'rejected', 'cancelled'])->orderBy('description')->get(), 'leaveTypes' => Reference::query()->whereIn('description', ['annual_leave', 'sick_leave', 'permission'])->get(), 'departments' => Department::query()->orderBy('name')->get()];
+        return ['title' => 'Pengajuan Izin/Cuti', 'range' => $range, 'items' => $query->latest('created_at')->paginate(15)->withQueryString(), 'statuses' => Reference::query()->whereIn('description', ['pending', 'approved', 'rejected', 'cancelled'])->orderBy('description')->get(), 'leaveTypes' => Reference::query()->whereIn('description', ['annual_leave', 'sick_leave', 'permission'])->get(), 'departments' => Department::query()->orderBy('name')->get()];
     }
 
     public function leaveRequestDetailData(int $id): array
@@ -243,14 +236,14 @@ class HrdService
 
     public function correctionListData(Request $request): array
     {
+        $range = DateRange::fromRequest($request);
         $query = AttendanceCorrectionRequest::query()->whereHas('employee')->with(['employee.department', 'attendance', 'status']);
         $query->when($request->filled('status_id'), fn ($q) => $q->where('status_id', $request->integer('status_id')))
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('department_id', $request->integer('department_id'))))
-            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('correction_date', '>=', $request->input('date_from')))
-            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('correction_date', '<=', $request->input('date_to')))
+            ->when($range->start !== null, fn ($q) => $q->whereDate('correction_date', '>=', $range->start)->whereDate('correction_date', '<=', $range->end))
             ->when($request->filled('keyword'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('full_name', 'like', '%'.$request->input('keyword').'%')));
 
-        return ['title' => 'Koreksi Absensi', 'items' => $query->latest('created_at')->paginate(15)->withQueryString(), 'statuses' => Reference::query()->whereIn('description', ['pending', 'approved', 'rejected', 'cancelled'])->orderBy('description')->get(), 'departments' => Department::query()->orderBy('name')->get()];
+        return ['title' => 'Koreksi Absensi', 'range' => $range, 'items' => $query->latest('created_at')->paginate(15)->withQueryString(), 'statuses' => Reference::query()->whereIn('description', ['pending', 'approved', 'rejected', 'cancelled'])->orderBy('description')->get(), 'departments' => Department::query()->orderBy('name')->get()];
     }
 
     public function correctionDetailData(int $id): array
@@ -350,38 +343,12 @@ class HrdService
         });
     }
 
-    public function generateMissingLeaveBalances(?int $year = null): int
-    {
-        $year = $year ?? now()->year;
-        $annualLeaveTypeId = Reference::query()->where('description', 'annual_leave')->value('id');
-        if ($annualLeaveTypeId === null) {
-            return 0;
-        }
-        $quota = $this->annualLeaveQuota();
-        $empRole = \App\Models\Role::query()->where('name', 'Employee')->first();
-        if ($empRole === null) {
-            return 0;
-        }
-        $empUserIds = \App\Models\User::query()->where('role_id', $empRole->id)->pluck('id');
-        $employeeIds = Employee::query()->whereIn('user_id', $empUserIds)->where('is_active', true)->pluck('id');
-        $existing = LeaveBalance::query()->where('leave_type_id', $annualLeaveTypeId)->where('year', $year)->whereIn('employee_id', $employeeIds)->pluck('employee_id')->toArray();
-        $missing = $employeeIds->diff($existing);
-        $count = 0;
-        foreach ($missing as $empId) {
-            LeaveBalance::query()->create(['uuid' => (string) Str::uuid(), 'employee_id' => $empId, 'leave_type_id' => $annualLeaveTypeId, 'year' => $year, 'total_quota' => $quota, 'used_quota' => 0, 'remaining_quota' => $quota, 'created_by' => auth()->id() ?? 1]);
-            $count++;
-        }
-
-        return $count;
-    }
-
     public function activityCalendarData(Request $request): array
     {
-        $start = Carbon::parse($request->input('start_date', now()->startOfMonth()->format('Y-m-d')))->startOfDay();
-        $end = Carbon::parse($request->input('end_date', now()->endOfMonth()->format('Y-m-d')))->endOfDay();
-        if ($start->diffInMonths($end) > 2 || $end->lt($start)) {
-            $end = $start->copy()->addMonths(2)->endOfMonth();
-        }
+        // bawaan tahun berjalan; paling panjang satu tahun karena semua kejadian dimuat sekaligus
+        $range = DateRange::fromRequest($request, DateRange::YEAR)->limitedToOneYear();
+        $start = $range->start;
+        $end = $range->end;
         $leaveDetailEvents = LeaveRequestDetail::query()
             ->with(['leaveRequest.employee.department', 'leaveRequest.leaveType'])
             ->whereHas('leaveRequest.employee')
@@ -390,6 +357,7 @@ class HrdService
             ->whereDate('leave_date', '<=', $end)
             ->orderBy('leave_date')
             ->get()
+            ->toBase()
             ->map(function (LeaveRequestDetail $detail): array {
                 $type = $detail->leaveRequest?->leaveType?->description;
                 $color = match ($type) {
@@ -417,7 +385,7 @@ class HrdService
                     'permission' => '#f59e0b',
                     default => '#8b5cf6',
                 };
-                foreach (Carbon::parse($leave->start_date)->daysUntil(Carbon::parse($leave->end_date)->addDay()) as $date) {
+                foreach (Carbon::parse($leave->start_date)->daysUntil(Carbon::parse($leave->end_date)) as $date) {
                     $events[] = ['id' => 'leave-'.$leave->id.'-'.$date->format('Ymd'), 'title' => ($leave->employee?->full_name ?? '-').' - '.friendly_label($type), 'start' => $date->format('Y-m-d'), 'allDay' => true, 'backgroundColor' => $color, 'borderColor' => $color, 'extendedProps' => ['type' => 'leave', 'employee' => $leave->employee?->full_name, 'department' => $leave->employee?->department?->name, 'leaveType' => friendly_label($type), 'reason' => $leave->reason]];
                 }
 
@@ -430,28 +398,64 @@ class HrdService
             ->get()
             ->map(fn (Holiday $holiday): array => ['id' => 'holiday-'.$holiday->id, 'title' => $holiday->name, 'start' => $holiday->holiday_date?->format('Y-m-d'), 'allDay' => true, 'backgroundColor' => '#0f4c81', 'borderColor' => '#0f4c81', 'extendedProps' => ['type' => 'holiday', 'employee' => null, 'department' => null, 'leaveType' => 'Libur', 'reason' => $holiday->description ?? null]]);
 
-        return ['title' => 'Activity Calendar', 'startDate' => $start, 'endDate' => $end, 'events' => $leaveDetailEvents->merge($leaveRangeEvents)->merge($holidayEvents)->values()];
+        return ['title' => 'Activity Calendar', 'range' => $range, 'startDate' => $start, 'endDate' => $end, 'events' => $leaveDetailEvents->merge($leaveRangeEvents)->merge($this->recordedAbsenceEvents($start, $end))->merge($holidayEvents)->values()];
+    }
+
+    /**
+     * Cuti, sakit, dan izin yang hanya tercatat di absensi (mis. hasil impor fingerprint) tanpa pengajuan.
+     * Tanggal yang sudah punya pengajuan disetujui dilewati agar tidak tampil dua kali.
+     */
+    private function recordedAbsenceEvents(Carbon $start, Carbon $end)
+    {
+        $colors = ['leave' => '#8b5cf6', 'sick' => '#ef4444', 'permission' => '#f59e0b'];
+        $approved = LeaveRequest::query()->selectRaw('1')
+            ->whereColumn('leave_requests.employee_id', 'attendances.employee_id')
+            ->whereColumn('leave_requests.start_date', '<=', 'attendances.attendance_date')
+            ->whereColumn('leave_requests.end_date', '>=', 'attendances.attendance_date')
+            ->where('status_id', $this->approvalStatusId('approved'));
+
+        return Attendance::query()
+            ->with(['employee.department', 'status'])
+            ->whereHas('employee')
+            ->whereHas('status', fn ($query) => $query->whereIn('description', array_keys($colors)))
+            ->whereDate('attendance_date', '>=', $start)
+            ->whereDate('attendance_date', '<=', $end)
+            ->whereNotExists($approved)
+            ->orderBy('attendance_date')
+            ->get()
+            ->toBase()
+            ->map(function (Attendance $item) use ($colors): array {
+                $type = $item->status->description;
+
+                return ['id' => 'absence-'.$item->id, 'title' => ($item->employee?->full_name ?? '-').' - '.friendly_label($type), 'start' => $item->attendance_date?->format('Y-m-d'), 'allDay' => true, 'backgroundColor' => $colors[$type], 'borderColor' => $colors[$type], 'extendedProps' => ['type' => 'leave', 'employee' => $item->employee?->full_name, 'department' => $item->employee?->department?->name, 'leaveType' => friendly_label($type), 'reason' => null]];
+            });
     }
 
     public function monthlyReportData(Request $request): array
     {
-        $year = (int) $request->input('year', now()->year);
-        $month = (int) $request->input('month', now()->month);
+        $range = DateRange::fromRequest($request, DateRange::MONTH);
 
-        $query = AttendanceMonthlySummary::query()->whereHas('employee')->with(['employee.department', 'employee.position'])->where('year', $year)->where('month', $month);
-        $query->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('department_id', $request->integer('department_id'))))
+        return ['title' => 'Laporan Absensi Bulanan', 'range' => $range, 'items' => $this->monthlySummaryQuery($request, $range)->paginate(15)->withQueryString(), 'departments' => Department::query()->orderBy('name')->get()];
+    }
+
+    /**
+     * Rekap bulan yang berpotongan dengan rentang tanggal; bulan dibandingkan sebagai tahun*100+bulan.
+     */
+    private function monthlySummaryQuery(Request $request, DateRange $range)
+    {
+        $from = $range->start->year * 100 + $range->start->month;
+        $to = $range->end->year * 100 + $range->end->month;
+
+        return AttendanceMonthlySummary::query()->whereHas('employee')->with(['employee.department', 'employee.position'])
+            ->whereRaw('year * 100 + month between ? and ?', [$from, $to])
+            ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('department_id', $request->integer('department_id'))))
             ->when($request->filled('keyword'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('full_name', 'like', '%'.$request->input('keyword').'%')->orWhere('employee_number', 'like', '%'.$request->input('keyword').'%')));
-
-        return ['title' => 'Laporan Absensi Bulanan', 'items' => $query->paginate(15)->withQueryString(), 'year' => $year, 'month' => $month, 'departments' => Department::query()->orderBy('name')->get()];
     }
 
     public function generateMonthlyReport(array $payload): void
     {
         Employee::query()->where('is_active', true)->chunk(100, function ($employees) use ($payload): void {
             foreach ($employees as $employee) {
-                if ($employee->user_id === null) {
-                    continue;
-                }
                 $attendances = Attendance::query()->with('status')->where('employee_id', $employee->id)->whereYear('attendance_date', $payload['year'])->whereMonth('attendance_date', $payload['month'])->get();
                 $summary = AttendanceMonthlySummary::query()->firstOrNew(['employee_id' => $employee->id, 'year' => $payload['year'], 'month' => $payload['month']]);
                 if (! $summary->exists) {
@@ -477,6 +481,20 @@ class HrdService
         });
     }
 
+    /**
+     * Hitung ulang rekap untuk setiap bulan dalam rentang yang sudah dimulai; mengembalikan jumlah bulan.
+     */
+    public function generateMonthlyReportRange(DateRange $range): int
+    {
+        $months = 0;
+        for ($cursor = $range->start->copy()->startOfMonth(); $cursor->lte($range->end) && $cursor->lte(today()); $cursor->addMonth()) {
+            $this->generateMonthlyReport(['year' => $cursor->year, 'month' => $cursor->month]);
+            $months++;
+        }
+
+        return $months;
+    }
+
     public function dailyExportRows(Request $request): array
     {
         return $this->attendancePageData($request, 'Laporan Absensi Harian', null, false)['items']->map(fn (Attendance $item): array => [$item->attendance_date?->format('Y-m-d'), $item->employee?->employee_number, $item->employee?->full_name, $item->employee?->department?->name, $item->employee?->position?->name, $item->workLocation?->name, $item->shift?->name, $item->check_in_at?->format('H:i'), $item->check_out_at?->format('H:i'), friendly_label($item->checkInWorkMode?->description), friendly_label($item->checkOutWorkMode?->description), $item->check_in_is_inside_radius === null ? '-' : ($item->check_in_is_inside_radius ? 'Inside' : 'Outside'), $item->check_out_is_inside_radius === null ? '-' : ($item->check_out_is_inside_radius ? 'Inside' : 'Outside'), $item->late_minutes, $item->early_leave_minutes, $item->total_work_minutes, friendly_label($item->status?->description), $item->is_need_approval ? 'Pending Review' : ($item->approved_at ? 'Reviewed' : '-'), $item->check_in_note, $item->check_out_note])->all();
@@ -484,12 +502,7 @@ class HrdService
 
     public function monthlyExportRows(Request $request): array
     {
-        $year = (int) $request->input('year', now()->year);
-        $month = (int) $request->input('month', now()->month);
-
-        $query = AttendanceMonthlySummary::query()->whereHas('employee')->with(['employee.department', 'employee.position'])->where('year', $year)->where('month', $month);
-        $query->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('department_id', $request->integer('department_id'))))
-            ->when($request->filled('keyword'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('full_name', 'like', '%'.$request->input('keyword').'%')->orWhere('employee_number', 'like', '%'.$request->input('keyword').'%')));
+        $query = $this->monthlySummaryQuery($request, DateRange::fromRequest($request, DateRange::MONTH));
 
         return $query->get()->map(fn (AttendanceMonthlySummary $item): array => [$item->year, $item->month, $item->employee?->employee_number, $item->employee?->full_name, $item->employee?->department?->name, $item->employee?->position?->name, $item->total_work_days, $item->total_present, $item->total_late, $item->total_absent, $item->total_sick, $item->total_leave, $item->total_permission, $item->total_incomplete, $item->total_outside_radius, $item->total_work_minutes, $item->total_late_minutes, $item->total_early_leave_minutes])->all();
     }

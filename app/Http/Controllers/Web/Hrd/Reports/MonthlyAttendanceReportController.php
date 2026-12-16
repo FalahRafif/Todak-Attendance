@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Hrd\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Services\Hrd\HrdService;
+use App\Support\DateRange;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,8 +18,8 @@ class MonthlyAttendanceReportController extends Controller
 
     public function generate(Request $request, HrdService $hrdService): RedirectResponse
     {
-        $hrdService->generateMonthlyReport($request->validate(['year' => ['required', 'integer', 'min:2000'], 'month' => ['required', 'integer', 'between:1,12']]));
+        $months = $hrdService->generateMonthlyReportRange(DateRange::fromRequest($request, DateRange::MONTH)->limitedToOneYear());
 
-        return back()->with('success', 'Monthly summary berhasil digenerate.');
+        return back()->with('success', $months > 0 ? "Rekap {$months} bulan berhasil dihitung ulang." : 'Tidak ada bulan yang bisa dihitung; rentang dimulai setelah hari ini.');
     }
 }
