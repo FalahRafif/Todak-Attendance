@@ -21,7 +21,8 @@ class SawCriteriaController extends Controller
 
     public function update(Request $request): RedirectResponse
     {
-        $criteria = SawCriterion::query()->with('scales')->orderBy('sort_order')->get();
+        // Kriteria arsip (tidak aktif) tidak ditampilkan di formulir, jadi tidak diproses dan bobotnya tetap.
+        $criteria = SawCriterion::query()->with('scales')->where('is_active', true)->orderBy('sort_order')->get();
         $codes = $criteria->pluck('code')->all();
 
         $payload = $request->validate([
