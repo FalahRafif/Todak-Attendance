@@ -94,7 +94,7 @@ class SawServiceTest extends TestCase
         $this->attendance($employee, '2026-11-03', '08:30', '17:30');            // tepat di batas: terlambat 0 menit
         $this->attendance($employee, '2026-11-04', '08:45:30', '17:00');         // terlambat 15 menit; 495 menit, hutang 45
         $this->attendance($employee, '2026-11-05', '08:00', null);               // tidak lengkap
-        $this->attendance($employee, '2026-11-06', '10:00', '12:00', ['mode' => 'wfh']);          // hadir, tidak dinilai K2-K5
+        $this->attendance($employee, '2026-11-06', '10:00', '12:00', ['mode' => 'wfh']);          // WFH dinilai seperti hari kantor: terlambat 90 menit; 120 menit, hutang 420
         $this->attendance($employee, '2026-11-09', null, null, ['mode' => 'business_trip']);      // dinas luar tanpa scan
         $this->attendance($employee, '2026-11-10', null, null, ['status' => 'sick']);
         $this->attendance($employee, '2026-11-11', null, null, ['status' => 'leave']);
@@ -107,21 +107,21 @@ class SawServiceTest extends TestCase
         $this->assertSame(19, $metrics['required_days']);
         $this->assertSame(8, $metrics['present_days']);
         $this->assertSame(11, $metrics['absent_days']);              // K1
-        $this->assertSame(6, $metrics['office_days']);
-        $this->assertSame(2, $metrics['offsite_days']);
-        $this->assertSame(6, $metrics['checkin_office_days']);
-        $this->assertSame(2, $metrics['late_days']);
-        $this->assertEqualsWithDelta(33.33, $metrics['late_day_rate'], 0.001);   // K2: 2 dari 6
-        $this->assertEqualsWithDelta(7.5, $metrics['late_minutes_avg'], 0.001);  // K3: (0 + 15) / 2
-        $this->assertSame(45, $metrics['work_debt_minutes']);
-        $this->assertEqualsWithDelta(0.75, $metrics['work_debt_hours'], 0.001);  // K4
+        $this->assertSame(7, $metrics['office_days']);
+        $this->assertSame(1, $metrics['offsite_days']);              // hanya dinas luar
+        $this->assertSame(7, $metrics['checkin_office_days']);
+        $this->assertSame(3, $metrics['late_days']);
+        $this->assertEqualsWithDelta(42.86, $metrics['late_day_rate'], 0.001);   // K2: 3 dari 7
+        $this->assertEqualsWithDelta(35.0, $metrics['late_minutes_avg'], 0.001); // K3: (0 + 15 + 90) / 3
+        $this->assertSame(465, $metrics['work_debt_minutes']);
+        $this->assertEqualsWithDelta(7.75, $metrics['work_debt_hours'], 0.001);  // K4
         $this->assertSame(1, $metrics['incomplete_days']);                       // K5
         $this->assertSame(100, $metrics['extra_minutes']);
         $this->assertSame(540 + 540 + 495 + 120 + 640 + 510, $metrics['work_minutes']);
         $this->assertSame(8, $metrics['active_days']);
 
         $row = $this->saw->calculateMonth(2026, 11)['rows'][$employee->id];
-        $this->assertSame(['K1' => 1, 'K2' => 3, 'K3' => 5, 'K4' => 5, 'K5' => 4], $row['ratings']);
+        $this->assertSame(['K1' => 1, 'K2' => 3, 'K3' => 3, 'K4' => 3, 'K5' => 4], $row['ratings']);
         $this->assertEqualsWithDelta(1.0, $row['v'], 1e-9);   // satu-satunya karyawan: r = 1 untuk semua kriteria
     }
 
@@ -459,7 +459,7 @@ class SawServiceTest extends TestCase
         $valueIndex = array_search('Nilai Preferensi V', $headers, true);
         $this->assertNotFalse($valueIndex);
         $this->assertStringStartsWith('Bonus C5 Lembur', $headers[$valueIndex + 1]);
-        // Setelah V: 2 kolom bonus, lalu jam lebih, WFH/dinas luar, cuti, sakit/izin, dan bulan dinilai.
+        // Setelah V: 2 kolom bonus, lalu jam lebih, dinas/tugas luar, cuti, sakit/izin, dan bulan dinilai.
         $this->assertCount($valueIndex + 8, $headers);
         $this->assertCount(count($headers), $this->saw->exportRows($run)[0]);
 

@@ -131,7 +131,30 @@ class FingerprintImportTest extends TestCase
         $this->assertEqualsWithDelta(66.67, $metrics['late_day_rate'], 0.001);    // 2 dari 3 hari kerja kantor dengan absen masuk (2, 3, 4 November)
         $this->assertEqualsWithDelta(17.5, $metrics['late_minutes_avg'], 0.001);  // (0 + 35) / 2
         $this->assertSame(2, $metrics['incomplete_days']);
-        $this->assertSame(2, $metrics['offsite_days']);
+        $this->assertSame(1, $metrics['offsite_days']);                            // dinas luar; WFH tanpa jam hanya dihitung hadir
+    }
+
+    public function test_wfh_rows_are_assessed_like_office_days_and_business_trips_are_not(): void
+    {
+        $satu = $this->makeEmployee('Karyawan Satu');
+        $this->importer->import($this->csv([
+            ['2 Nov 2026', 'Karyawan Satu', '10:00', '17:00', '25200', 'WFH', '0', '0', '0'],
+            ['3 Nov 2026', 'Karyawan Satu', '10:00', '17:00', '25200', 'Dinas Luar', '0', '0', '0'],
+        ]), 'uji.csv');
+
+        $wfh = $this->row($satu, '2026-11-02');
+        $this->assertSame('wfh', $wfh->checkInWorkMode->description);
+        $this->assertSame('late', $wfh->status->description);
+        $this->assertSame(90, (int) $wfh->late_minutes);
+
+        $trip = $this->row($satu, '2026-11-03');
+        $this->assertSame('present', $trip->status->description);
+        $this->assertSame(0, (int) $trip->late_minutes);
+
+        $metrics = app(SawService::class)->calculateMonth(2026, 11)['rows'][$satu->id]['metrics'];
+        $this->assertSame(1, $metrics['late_days']);
+        $this->assertSame(1, $metrics['checkin_office_days']);
+        $this->assertSame(1, $metrics['offsite_days']);
     }
 
     public function test_dry_run_saves_nothing_and_reimport_updates_without_overwriting_app_attendance(): void
