@@ -316,6 +316,20 @@ Start server:
 & "C:\laragon\bin\php\php-8.3.29-Win32-vs16-x64\php.exe" artisan serve
 ```
 
+## Deploy produksi (Docker)
+
+Prasyarat: server dengan Docker dan Docker Compose, domain dengan **HTTPS** (GPS dan kamera di halaman absen hanya berfungsi di HTTPS atau localhost), dan proxy TLS di depan port aplikasi.
+
+1. `cp .env.production.example .env`, lalu isi `APP_URL` (https), `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `INITIAL_ADMIN_PASSWORD`, dan `INITIAL_HRD_PASSWORD` (kata sandi awal Admin dan HRD: minimal 12 karakter dan berbeda). `docker compose` menolak jalan bila kata sandi basis data kosong.
+2. `docker compose up -d --build`. Pada start pertama entrypoint memasang dependensi tanpa paket dev, membuat `APP_KEY`, meng-cache config/route/view, lalu menjalankan migrasi. **Migrasi dari nol sekitar 3 menit** (data wilayah 91.599 baris); situs baru menjawab sesudah selesai. Pantau dengan `docker compose logs -f app`. Bila migrasi gagal (mis. `INITIAL_ADMIN_PASSWORD` kosong), pesan galat tampil di log dan kontainer berhenti setelah 30 percobaan.
+3. Migrasi `0.0.8` mengganti kata sandi `admin@klikabsen.local` dan `hrd@klikabsen.local` dengan nilai dari `.env`, dan mematikan akun contoh (`test@example.com`, `karyawan@`, `karyawan-kontrak@`, `interns@`, `employee@`). Di lingkungan `local` dan `testing` akun bawaan tetap memakai kata sandi `password` (hanya untuk pengembangan).
+4. Masuk sebagai Admin, buat akun nyata, lalu isi data master: lokasi kerja (koordinat dan radius), shift, hari libur, departemen, jabatan, dan karyawan. Impor CSV (Penilaian Kedisiplinan, Impor Absensi Fingerprint) dilakukan sesudahnya.
+5. Arahkan proxy HTTPS ke `APP_PORT`. MySQL hanya terbuka di `127.0.0.1`.
+
+Merek aplikasi mengikuti `APP_NAME` di `.env`: `APP_NAME=toktok` (huruf besar atau kecil bebas) mengganti nama menjadi **Toktok Attendance** dan memakai logo Toktok (`public/assets/brand/toktok/`); nilai lain memakai **Todak Attendance** dan logo lama. Pengaturannya di `config/branding.php`; bila config di-cache, jalankan `php artisan config:clear` atau bangun ulang kontainer setelah mengubahnya.
+
+Login dibatasi 5 percobaan gagal per email dan alamat IP dalam 60 detik. Belum ditangani: foto selfie absen tersimpan tanpa enkripsi di `storage/app/public/attendance` (blokir akses langsung `/storage/attendance` di proxy atau nginx), dan image Docker masih memakai bind mount (`.:/var/www/html`), bukan `COPY` kode.
+
 ## Agent Rules
 
 - Baca README ini sebelum membuat fitur/migration baru.
