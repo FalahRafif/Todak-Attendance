@@ -30,7 +30,7 @@ class LeaveBalanceService
         $quota = $this->annualLeaveQuota();
         $actorId = auth()->id();
 
-        foreach (Employee::query()->where('is_active', true)->orderBy('id')->get() as $employee) {
+        foreach (Employee::query()->nonDemo()->where('is_active', true)->orderBy('id')->get() as $employee) {
             $used = Attendance::query()->where('employee_id', $employee->id)->where('status_id', $leaveStatusId)->whereYear('attendance_date', $year)->count();
             $balance = LeaveBalance::query()->firstOrNew(['employee_id' => $employee->id, 'leave_type_id' => $annualLeaveTypeId, 'year' => $year]);
             $isNew = ! $balance->exists;
