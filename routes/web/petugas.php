@@ -43,11 +43,11 @@ Route::prefix('hrd')->name('hrd.')->middleware(['auth', 'role:HRD'])->group(func
     Route::post('/attendance-corrections/{id}/approve', [AttendanceCorrectionController::class, 'approve'])->name('attendance-corrections.approve');
     Route::post('/attendance-corrections/{id}/reject', [AttendanceCorrectionController::class, 'reject'])->name('attendance-corrections.reject');
     Route::get('/employee-schedules', [EmployeeScheduleController::class, 'index'])->name('employee-schedules');
-    Route::post('/employee-schedules', [EmployeeScheduleController::class, 'store'])->name('employee-schedules.store');
-    Route::delete('/employee-schedules/{id}', [EmployeeScheduleController::class, 'destroy'])->name('employee-schedules.destroy');
+    Route::post('/employee-schedules', [EmployeeScheduleController::class, 'store'])->middleware('block.demo')->name('employee-schedules.store');
+    Route::delete('/employee-schedules/{id}', [EmployeeScheduleController::class, 'destroy'])->middleware('block.demo')->name('employee-schedules.destroy');
     Route::get('/leave-balances', [LeaveBalanceController::class, 'index'])->name('leave-balances');
-    Route::post('/leave-balances/{id}/adjust', [LeaveBalanceController::class, 'adjust'])->name('leave-balances.adjust');
-    Route::post('/leave-balances/generate', [LeaveBalanceController::class, 'generate'])->name('leave-balances.generate');
+    Route::post('/leave-balances/{id}/adjust', [LeaveBalanceController::class, 'adjust'])->middleware('block.demo')->name('leave-balances.adjust');
+    Route::post('/leave-balances/generate', [LeaveBalanceController::class, 'generate'])->middleware('block.demo')->name('leave-balances.generate');
     Route::get('/reports/daily-attendance', DailyAttendanceReportController::class)->name('reports.daily-attendance');
     Route::get('/reports/monthly-attendance', [MonthlyAttendanceReportController::class, 'index'])->name('reports.monthly-attendance');
     Route::post('/reports/monthly-attendance/generate', [MonthlyAttendanceReportController::class, 'generate'])->name('reports.monthly-attendance.generate');
@@ -55,7 +55,7 @@ Route::prefix('hrd')->name('hrd.')->middleware(['auth', 'role:HRD'])->group(func
     Route::post('/saw/ranking/generate', [SawRankingController::class, 'generate'])->name('saw.ranking.generate');
     Route::get('/saw/ranking/export', [SawRankingController::class, 'export'])->name('saw.ranking.export');
     Route::get('/saw/criteria', [SawCriteriaController::class, 'index'])->name('saw.criteria');
-    Route::put('/saw/criteria', [SawCriteriaController::class, 'update'])->name('saw.criteria.update');
-    Route::get('/attendance-imports', [AttendanceImportController::class, 'index'])->name('attendance-imports');
-    Route::post('/attendance-imports', [AttendanceImportController::class, 'store'])->name('attendance-imports.store');
+    Route::put('/saw/criteria', [SawCriteriaController::class, 'update'])->middleware('block.demo')->name('saw.criteria.update');
+    Route::get('/attendance-imports', [AttendanceImportController::class, 'index'])->middleware('block.demo')->name('attendance-imports');
+    Route::post('/attendance-imports', [AttendanceImportController::class, 'store'])->middleware('block.demo')->name('attendance-imports.store');
 });

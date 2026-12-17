@@ -27,7 +27,11 @@
             <ul class="main-menu">
                 @foreach ($sections as $section)
                     @php
-                        $visibleItems = collect($section['items'] ?? [])->filter(function (array $item) use ($roleName): bool {
+                        $visibleItems = collect($section['items'] ?? [])->filter(function (array $item) use ($roleName, $user): bool {
+                            if (($item['hidden_for_demo'] ?? false) && $user?->isDemo()) {
+                                return false;
+                            }
+
                             $allowedRoles = $item['roles'] ?? [];
 
                             if ($roleName === null || empty($allowedRoles)) {
