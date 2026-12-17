@@ -32,7 +32,9 @@ class SawAndImportPagesTest extends TestCase
         $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'monthly', 'year' => 2026, 'month' => 11]))->assertOk()
             ->assertSee('Peringkat Kedisiplinan')->assertSee('belum dihitung')->assertSee('Hitung periode ini');
         $this->actingAs($hrd)->get(route('hrd.saw.criteria'))->assertOk()
-            ->assertSee('Kriteria dan Bobot')->assertSee('saw-weight-total', false);
+            ->assertSee('Kriteria dan Bobot')->assertSee('saw-weight-total', false)
+            // K1 dihitung dari hari alpa (cost): arah metrik bukan arah rating
+            ->assertSee('Makin kecil makin baik · satuan hari', false);
         $this->actingAs($hrd)->get(route('hrd.attendance-imports'))->assertOk()
             ->assertSee('Periksa berkas')->assertSee('Format berkas yang benar');
     }

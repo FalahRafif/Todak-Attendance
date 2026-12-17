@@ -104,7 +104,7 @@
                     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
                         <div class="flex-grow-1">
                             <h5 class="mb-1">{{ $criterion->code }} · {{ $criterion->name }} @if ($criterion->is_bonus)<span class="badge bg-info text-dark align-middle">Bonus</span>@endif</h5>
-                            <div class="ka-hrd-meta">{{ $goodHigh ? 'Makin besar makin baik' : 'Makin kecil makin baik' }} · satuan {{ $criterion->unit }}</div>
+                            <div class="ka-hrd-meta">{{ $criterion->type === 'benefit' ? 'Makin besar makin baik' : 'Makin kecil makin baik' }} · satuan {{ $criterion->unit }}</div>
                         </div>
                         <div class="d-flex align-items-end gap-3 flex-wrap">
                             <div>
@@ -175,7 +175,7 @@
                                 <tr>
                                     <td>{{ $criterion->code }}</td>
                                     <td>{{ $criterion->name }} @if ($criterion->is_bonus)<span class="badge bg-info text-dark">Bonus</span>@endif</td>
-                                    <td>{{ $criterion->rating_best_high || $criterion->type === 'benefit' ? 'Makin besar makin baik' : 'Makin kecil makin baik' }}</td>
+                                    <td>{{ $criterion->type === 'benefit' ? 'Makin besar makin baik' : 'Makin kecil makin baik' }}</td>
                                     <td>{{ $criterion->unit }}</td>
                                     <td>{{ $criterion->is_bonus ? '-' : $plain($criterion->weight) }}</td>
                                 </tr>
