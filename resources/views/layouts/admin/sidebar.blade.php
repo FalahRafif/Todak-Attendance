@@ -21,6 +21,8 @@
     </div>
 
     <div class="main-sidebar" id="sidebar-scroll">
+        {{-- Penampung untuk skrip tema (defaultmenu.min.js mencari .slide-left dan .slide-right); tidak dipakai pada menu vertikal --}}
+        <div class="slide-left" id="slide-left" style="display:none !important"></div>
         <nav class="main-menu-container nav nav-pills flex-column sub-open">
             <ul class="main-menu">
                 @foreach ($sections as $section)
@@ -72,5 +74,6 @@
                 @endforeach
             </ul>
         </nav>
+        <div class="slide-right" id="slide-right" style="display:none !important"></div>
     </div>
 </aside>
