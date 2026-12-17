@@ -56,12 +56,14 @@ class HrdService
     }
 
     /**
-     * Hasil penghitungan peringkat kedisiplinan bulanan terbaru (bulan paling akhir yang sudah dihitung).
+     * Hasil penghitungan peringkat kedisiplinan bulanan terbaru (bulan paling akhir yang sudah dihitung dan memuat
+     * hasil). Hitungan bulan berjalan yang belum punya data absensi tidak berisi karyawan, jadi dilewati agar kartu
+     * di dasbor tidak kosong.
      */
     private function latestMonthlySawRun(): ?SawRun
     {
         return SawRun::query()->where('period_type', SawRun::PERIOD_MONTHLY)->where('delete_status', false)
-            ->orderByDesc('year')->orderByDesc('month')->first();
+            ->whereHas('results')->orderByDesc('year')->orderByDesc('month')->first();
     }
 
     public function attendancePageData(Request $request, string $title, $query = null, bool $paginate = true): array

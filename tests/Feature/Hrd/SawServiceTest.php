@@ -353,6 +353,18 @@ class SawServiceTest extends TestCase
         $this->actingAs($hrd)->get(route('hrd.saw.ranking.export', ['type' => 'monthly', 'year' => 2026, 'month' => 3]))->assertRedirect();
     }
 
+    public function test_dashboard_card_skips_a_newer_monthly_run_that_has_no_results(): void
+    {
+        $employee = $this->makeEmployee('E-001', ['join_date' => '2025-01-01']);
+        $this->attendance($employee, '2026-11-02', '08:00', '17:00');
+        $this->saw->generateMonthly(2026, 11);
+        $empty = $this->saw->generateMonthly(2026, 12);   // bulan berjalan tanpa data absensi
+        $this->assertSame(0, $empty->total_employees);
+
+        $this->actingAs($this->makeUser(RoleName::Hrd))->get(route('hrd.dashboard'))
+            ->assertOk()->assertSee('(November 2026)')->assertSee('Karyawan E-001')->assertDontSee('(Desember 2026)');
+    }
+
     public function test_generating_a_future_period_is_rejected(): void
     {
         $hrd = $this->makeUser(RoleName::Hrd);
