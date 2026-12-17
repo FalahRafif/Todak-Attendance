@@ -153,6 +153,26 @@ class AttendancePagesTest extends TestCase
         $this->assertCount(0, $april->viewData('events'));
     }
 
+    public function test_employee_history_shows_late_minutes_that_are_already_counted_after_the_tolerance(): void
+    {
+        // late_minutes dihitung dari jam mulai + toleransi (30 menit), jadi 20 menit berarti terlambat; tidak boleh
+        // diberi keterangan "masih toleransi".
+        $this->attendance('Andi', '2026-12-16', ['late_minutes' => 20]);
+        $this->attendance('Andi', '2026-12-15');
+
+        $this->actingAs($this->employees['Andi']->user)->get(route('employee.attendance.history', ['start_date' => '2026-12-01', 'end_date' => '2026-12-31']))
+            ->assertOk()->assertSee('Telat 20m')->assertSee('Tepat waktu')->assertDontSee('toleransi', false);
+    }
+
+    public function test_hrd_menu_lists_employee_schedules_and_the_map_notes_attendance_without_coordinates(): void
+    {
+        $this->attendance('Andi', '2026-12-16'); // tanpa koordinat, seperti data hasil impor fingerprint
+
+        $this->actingAs($this->hrd)->get(route('hrd.dashboard'))->assertOk()->assertSee('Jadwal Karyawan');
+        $this->actingAs($this->hrd)->get(route('hrd.attendances.map', ['date' => '2026-12-16']))
+            ->assertOk()->assertSee('0 titik dari 1 absensi')->assertSee('1 absensi tidak punya titik lokasi');
+    }
+
     private function user(RoleName $role): User
     {
         $record = Role::query()->firstOrCreate(['name' => $role->value], ['uuid' => (string) Str::uuid()]);

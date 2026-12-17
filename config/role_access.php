@@ -91,7 +91,7 @@ return [
         [
             'section' => 'HR Data',
             'items' => [
-                // ['label' => 'Employee Schedules', 'route_name' => 'employee-schedules', 'active' => ['employee-schedules*'], 'roles' => [RoleName::Hrd->value]],
+                ['label' => 'Jadwal Karyawan', 'route_name' => 'employee-schedules', 'active' => ['employee-schedules*'], 'roles' => [RoleName::Hrd->value]],
                 ['label' => 'Manage Cuti Karyawan', 'route_name' => 'leave-balances', 'active' => ['leave-balances*'], 'roles' => [RoleName::Hrd->value]],
             ],
         ],

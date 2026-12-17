@@ -58,13 +58,12 @@
         <div class="ka-card-header"><h5 class="mb-0">Riwayat minggu ini</h5><a href="{{ route('employee.attendance.history') }}" class="btn btn-sm btn-light">Semua</a></div>
         <div class="card-body py-0">
             @forelse($monthlyAttendances as $item)
-                @php($lateTolerance = $item->shift?->late_tolerance_minutes ?? 0)
-                @php($isLateOutsideTolerance = $item->late_minutes > $lateTolerance)
+                @php($isLateOutsideTolerance = $item->late_minutes > 0)
                 @php($workHours = intdiv((int) $item->total_work_minutes, 60))
                 @php($workMinutes = (int) $item->total_work_minutes % 60)
                 <a href="{{ route('employee.attendance.history.show', $item->id) }}" class="ka-timeline-item text-decoration-none">
                     <span class="ka-timeline-dot"></span>
-                    <span class="flex-grow-1"><strong>{{ $item->attendance_date?->format('d M Y') }}</strong><span class="d-block text-muted">{{ $item->check_in_at?->format('H:i') ?? '--:--' }} - {{ $item->check_out_at?->format('H:i') ?? '--:--' }} · {{ $item->check_out_at ? $workHours.'j '.$workMinutes.'m kerja' : 'Belum absen pulang' }}</span><span class="d-block small {{ $isLateOutsideTolerance ? 'text-danger' : 'text-success' }}">{{ $item->late_minutes > 0 ? 'Telat '.$item->late_minutes.' menit'.($isLateOutsideTolerance ? ' (melewati toleransi)' : ' (masih toleransi)') : 'Tepat waktu' }}</span></span>
+                    <span class="flex-grow-1"><strong>{{ $item->attendance_date?->format('d M Y') }}</strong><span class="d-block text-muted">{{ $item->check_in_at?->format('H:i') ?? '--:--' }} - {{ $item->check_out_at?->format('H:i') ?? '--:--' }} · {{ $item->check_out_at ? $workHours.'j '.$workMinutes.'m kerja' : 'Belum absen pulang' }}</span><span class="d-block small {{ $isLateOutsideTolerance ? 'text-danger' : 'text-success' }}">{{ $item->late_minutes > 0 ? 'Telat '.$item->late_minutes.' menit setelah toleransi' : 'Tepat waktu' }}</span></span>
                     <span class="text-muted small">{{ friendly_label($item->status?->description) }}</span>
                 </a>
             @empty
