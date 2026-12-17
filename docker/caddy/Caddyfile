@@ -1,0 +1,8 @@
+# Proksi HTTPS untuk deploy di server (dipakai docker-compose.azure.yml; lihat DEPLOY-AZURE.md).
+# SITE_ADDRESS diisi nama DNS server tanpa "https://", mis. toktok-demo.southeastasia.cloudapp.azure.com.
+# Karena alamatnya berupa nama host, Caddy otomatis meminta sertifikat dan mengalihkan HTTP ke HTTPS.
+# Syarat: nama DNS sudah mengarah ke server dan port 80 serta 443 terbuka dari internet.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy app:80
+}

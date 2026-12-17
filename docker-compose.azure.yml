@@ -1,0 +1,32 @@
+# Tambahan untuk deploy di server publik (mis. Azure Virtual Machine): Caddy menerima port 80 dan 443, meminta serta
+# memperbarui sertifikat HTTPS sendiri (Let's Encrypt), lalu meneruskan lalu lintas ke container app.
+#
+# Jalankan dengan kedua berkas (langkah lengkap di DEPLOY-AZURE.md):
+#   docker compose -f docker-compose.yml -f docker-compose.azure.yml up -d --build
+#
+# Nilai yang harus ada di .env:
+#   SITE_ADDRESS=nama-dns-server.contoh.com   (tanpa "https://")
+#   APP_BIND=127.0.0.1                          (app tidak dibuka langsung ke internet)
+#   APP_PORT=8080                               (port 80 dipakai Caddy)
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: klikabsen-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS wajib diisi di .env (nama DNS server tanpa https://, lihat DEPLOY-AZURE.md)}
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - klikabsen
+
+volumes:
+  caddy_data:
+  caddy_config:
