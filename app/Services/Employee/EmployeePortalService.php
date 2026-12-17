@@ -52,6 +52,9 @@ class EmployeePortalService
         if ($this->todayAttendance() !== null) {
             throw new RuntimeException('Absen masuk hari ini sudah tercatat.');
         }
+        if ($this->isDemoUser()) {
+            $payload = $this->demoPayload($employee, $payload);
+        }
 
         DB::transaction(function () use ($employee, $payload, $request): void {
             $distance = $this->distanceToWorkLocation($employee, (float) $payload['latitude'], (float) $payload['longitude']);
@@ -59,7 +62,7 @@ class EmployeePortalService
             $this->ensureOutsideRadiusContext($inside, $payload['work_mode_id'] ?? null, $payload['note'] ?? null);
             $attachmentId = $this->storeCameraPhoto($payload['photo_data'], 'check-in');
             $lateMinutes = $this->lateMinutes($employee);
-            $attendance = Attendance::query()->create(['uuid' => (string) Str::uuid(), 'employee_id' => $employee->id, 'shift_id' => $employee->shift_id, 'work_location_id' => $employee->work_location_id, 'attendance_date' => today(), 'check_in_at' => now(), 'check_in_photo_attachment_id' => $attachmentId, 'check_in_latitude' => $payload['latitude'], 'check_in_longitude' => $payload['longitude'], 'check_in_distance_meter' => $distance, 'check_in_gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'check_in_is_inside_radius' => $inside, 'check_in_work_mode_id' => $payload['work_mode_id'] ?? null, 'check_in_note' => $payload['note'] ?? null, 'check_in_device_info' => $request->userAgent(), 'late_minutes' => $lateMinutes, 'status_id' => $this->requiredAttendanceStatusId($lateMinutes > 0 ? 'late' : 'present'), 'is_need_approval' => ! $inside, 'created_by' => auth()->id()]);
+            $attendance = Attendance::query()->create(['uuid' => (string) Str::uuid(), 'employee_id' => $employee->id, 'shift_id' => $employee->shift_id, 'work_location_id' => $employee->work_location_id, 'attendance_date' => today(), 'check_in_at' => now(), 'check_in_photo_attachment_id' => $attachmentId, 'check_in_latitude' => $payload['latitude'], 'check_in_longitude' => $payload['longitude'], 'check_in_distance_meter' => $distance, 'check_in_gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'check_in_is_inside_radius' => $inside, 'check_in_work_mode_id' => $payload['work_mode_id'] ?? null, 'check_in_note' => $payload['note'] ?? null, 'check_in_device_info' => $this->clientUserAgent($request), 'late_minutes' => $lateMinutes, 'status_id' => $this->requiredAttendanceStatusId($lateMinutes > 0 ? 'late' : 'present'), 'is_need_approval' => ! $inside, 'created_by' => auth()->id()]);
             $this->logAttendance($attendance, 'check_in', $payload, $attachmentId, $inside, $distance, $request);
             app(ActivityLogService::class)->log('attendance', 'check_in', 'Employee check-in', null, ['attendance_id' => $attendance->id, 'inside_radius' => $inside, 'distance_meter' => $distance], auth()->id(), $request);
         });
@@ -76,13 +79,16 @@ class EmployeePortalService
         if ($attendance->check_out_at !== null) {
             throw new RuntimeException('Absen pulang hari ini sudah tercatat.');
         }
+        if ($this->isDemoUser()) {
+            $payload = $this->demoPayload($employee, $payload);
+        }
 
         DB::transaction(function () use ($employee, $attendance, $payload, $request): void {
             $distance = $this->distanceToWorkLocation($employee, (float) $payload['latitude'], (float) $payload['longitude']);
             $inside = $this->isInsideRadius($employee, $distance);
             $this->ensureOutsideRadiusContext($inside, $payload['work_mode_id'] ?? null, $payload['note'] ?? null);
             $attachmentId = $this->storeCameraPhoto($payload['photo_data'], 'check-out');
-            $attendance->update(['check_out_at' => now(), 'check_out_photo_attachment_id' => $attachmentId, 'check_out_latitude' => $payload['latitude'], 'check_out_longitude' => $payload['longitude'], 'check_out_distance_meter' => $distance, 'check_out_gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'check_out_is_inside_radius' => $inside, 'check_out_work_mode_id' => $payload['work_mode_id'] ?? null, 'check_out_note' => $payload['note'] ?? null, 'check_out_device_info' => $request->userAgent(), 'total_work_minutes' => max(0, $attendance->check_in_at->diffInMinutes(now(), false)), 'early_leave_minutes' => $this->earlyLeaveMinutes($employee, now()), 'is_need_approval' => $attendance->is_need_approval || ! $inside, 'updated_by' => auth()->id()]);
+            $attendance->update(['check_out_at' => now(), 'check_out_photo_attachment_id' => $attachmentId, 'check_out_latitude' => $payload['latitude'], 'check_out_longitude' => $payload['longitude'], 'check_out_distance_meter' => $distance, 'check_out_gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'check_out_is_inside_radius' => $inside, 'check_out_work_mode_id' => $payload['work_mode_id'] ?? null, 'check_out_note' => $payload['note'] ?? null, 'check_out_device_info' => $this->clientUserAgent($request), 'total_work_minutes' => max(0, $attendance->check_in_at->diffInMinutes(now(), false)), 'early_leave_minutes' => $this->earlyLeaveMinutes($employee, now()), 'is_need_approval' => $attendance->is_need_approval || ! $inside, 'updated_by' => auth()->id()]);
             $this->logAttendance($attendance->refresh(), 'check_out', $payload, $attachmentId, $inside, $distance, $request);
             app(ActivityLogService::class)->log('attendance', 'check_out', 'Employee check-out', null, ['attendance_id' => $attendance->id, 'inside_radius' => $inside, 'distance_meter' => $distance], auth()->id(), $request);
         });
@@ -504,6 +510,10 @@ class EmployeePortalService
 
     private function storeCameraPhoto(string $photoData, string $prefix): int
     {
+        if ($this->isDemoUser()) {
+            return $this->demoPlaceholderAttachmentId();
+        }
+
         $content = preg_replace('/^data:image\/\w+;base64,/', '', $photoData);
         $path = 'attendance/'.date('Y/m').'/'.$prefix.'-'.Str::uuid().'.jpg';
         Storage::disk('public')->put($path, base64_decode($content));
@@ -511,9 +521,63 @@ class EmployeePortalService
         return Attachment::query()->create(['uuid' => (string) Str::uuid(), 'name' => basename($path), 'path' => $path, 'type_file' => $this->requiredAttachmentImageTypeId(), 'created_by' => auth()->id()])->id;
     }
 
+    private function isDemoUser(): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && $user->isDemo();
+    }
+
+    /**
+     * Akun demo: koordinat diganti titik lokasi kerja (bukan posisi pengunjung), tanpa akurasi, mode kerja, dan catatan,
+     * sehingga selalu dianggap di dalam radius dan tidak ada data lokasi pengunjung yang tersimpan.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function demoPayload(Employee $employee, array $payload): array
+    {
+        $location = $employee->workLocation;
+
+        return array_merge($payload, [
+            'latitude' => (float) ($location?->latitude ?? config('demo.location.latitude')),
+            'longitude' => (float) ($location?->longitude ?? config('demo.location.longitude')),
+            'gps_accuracy_meter' => null,
+            'work_mode_id' => null,
+            'note' => null,
+        ]);
+    }
+
+    /** Foto pengunjung demo tidak disimpan; semua absen demo memakai satu gambar pengganti. */
+    private function demoPlaceholderAttachmentId(): int
+    {
+        $path = (string) config('demo.placeholder_photo_path');
+        $disk = Storage::disk('public');
+        if (! $disk->exists($path)) {
+            $disk->put($path, (string) file_get_contents(public_path('assets/demo/placeholder.jpg')));
+        }
+
+        $existing = Attachment::query()->where('path', $path)->value('id');
+        if ($existing !== null) {
+            return (int) $existing;
+        }
+
+        return Attachment::query()->create(['uuid' => (string) Str::uuid(), 'name' => basename($path), 'path' => $path, 'type_file' => $this->requiredAttachmentImageTypeId(), 'created_by' => auth()->id()])->id;
+    }
+
+    private function clientIp(Request $request): ?string
+    {
+        return $this->isDemoUser() ? null : $request->ip();
+    }
+
+    private function clientUserAgent(Request $request): ?string
+    {
+        return $this->isDemoUser() ? null : $request->userAgent();
+    }
+
     private function logAttendance(Attendance $attendance, string $action, array $payload, int $attachmentId, bool $inside, ?float $distance, Request $request): void
     {
-        AttendanceLog::query()->create(['uuid' => (string) Str::uuid(), 'attendance_id' => $attendance->id, 'employee_id' => $attendance->employee_id, 'action_type_id' => $this->requiredActionTypeId($action), 'action_at' => now(), 'latitude' => $payload['latitude'], 'longitude' => $payload['longitude'], 'distance_meter' => $distance, 'gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'is_inside_radius' => $inside, 'work_mode_id' => $payload['work_mode_id'] ?? null, 'note' => $payload['note'] ?? null, 'photo_attachment_id' => $attachmentId, 'device_info' => $request->userAgent(), 'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(), 'source' => 'web', 'created_by' => auth()->id()]);
+        AttendanceLog::query()->create(['uuid' => (string) Str::uuid(), 'attendance_id' => $attendance->id, 'employee_id' => $attendance->employee_id, 'action_type_id' => $this->requiredActionTypeId($action), 'action_at' => now(), 'latitude' => $payload['latitude'], 'longitude' => $payload['longitude'], 'distance_meter' => $distance, 'gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'is_inside_radius' => $inside, 'work_mode_id' => $payload['work_mode_id'] ?? null, 'note' => $payload['note'] ?? null, 'photo_attachment_id' => $attachmentId, 'device_info' => $this->clientUserAgent($request), 'ip_address' => $this->clientIp($request), 'user_agent' => $this->clientUserAgent($request), 'source' => 'web', 'created_by' => auth()->id()]);
     }
 
     private function approvalStatuses()

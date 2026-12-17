@@ -36,6 +36,12 @@
         <div class="col-md-6"><div class="ka-step-card"><strong>2. Absen Pulang</strong><p class="text-muted mb-3">Aktif setelah absen masuk dan belum absen pulang.</p><a href="{{ route('employee.attendance.check-out') }}" class="btn btn-outline-primary w-100 {{ (!$todayAttendance || $todayAttendance->check_out_at) ? 'disabled' : '' }}">{{ $todayAttendance?->check_out_at ? 'Sudah absen pulang' : 'Mulai Absen Pulang' }}</a></div></div>
     </div>
     <div class="ka-sticky-actions d-grid gap-2 d-md-none"><a href="{{ route('employee.attendance.history') }}" class="btn btn-light shadow-sm">Lihat Riwayat</a></div>
+    @if(auth()->user()?->isDemo())
+    <form method="POST" action="{{ route('employee.attendance.demo-reset') }}" class="mb-3" onsubmit="return confirm('Hapus absensi hari ini agar bisa mencoba absen lagi?')">
+        @csrf
+        <button type="submit" class="btn btn-outline-warning w-100">Reset absen hari ini (akun demo)</button>
+    </form>
+    @endif
     @if($todayAttendance)
     <div class="card custom-card ka-card">
         <div class="card-body p-0">
