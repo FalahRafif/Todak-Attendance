@@ -15,8 +15,10 @@ class RoleRouteAccessTest extends TestCase
 
     protected function setUp(): void
     {
-        if (!extension_loaded('pdo_sqlite')) {
-            $this->markTestSkipped('pdo_sqlite extension is required for database feature tests.');
+        // Migrasi lama memakai fitur khusus MySQL; RefreshDatabase menghapus semua tabel, jadi jalankan HANYA pada
+        // database uji terpisah, mis. DB_CONNECTION=mysql DB_DATABASE=nama_database_uji php artisan test
+        if (in_array(getenv('DB_CONNECTION'), [false, '', 'sqlite'], true)) {
+            $this->markTestSkipped('Butuh MySQL pada database uji terpisah.');
         }
 
         parent::setUp();
@@ -28,33 +30,25 @@ class RoleRouteAccessTest extends TestCase
             ->assertRedirectToRoute('login');
     }
 
-    public function test_petugas_cannot_access_admin_route(): void
+    public function test_employee_cannot_access_admin_or_hrd_routes(): void
     {
-        $petugasRole = $this->createRole(RoleName::Petugas);
-        $user = User::factory()->create(['role_id' => $petugasRole->id]);
+        $user = User::factory()->create(['role_id' => $this->createRole(RoleName::Employee)->id]);
 
-        $this->actingAs($user)
-            ->get(route('admin.dashboard'))
-            ->assertForbidden();
+        $this->actingAs($user)->get(route('admin.dashboard'))->assertForbidden();
+        $this->actingAs($user)->get(route('hrd.dashboard'))->assertForbidden();
     }
 
-    public function test_admin_can_access_admin_route_and_petugas_cannot_access_admin_only_petugas_prefix_routes(): void
+    public function test_admin_can_access_admin_route_but_hrd_cannot(): void
     {
-        $adminRole = $this->createRole(RoleName::Admin);
-        $petugasRole = $this->createRole(RoleName::Petugas);
+        $adminUser = User::factory()->create(['role_id' => $this->createRole(RoleName::Admin)->id]);
+        $hrdUser = User::factory()->create(['role_id' => $this->createRole(RoleName::Hrd)->id]);
 
-        $adminUser = User::factory()->create(['role_id' => $adminRole->id]);
-        $petugasUser = User::factory()->create(['role_id' => $petugasRole->id]);
-
-        $this->actingAs($adminUser)
-            ->get(route('admin.dashboard'))
-            ->assertOk();
+        $this->actingAs($adminUser)->get(route('admin.dashboard'))->assertOk();
 
         auth()->logout();
 
-        $this->actingAs($petugasUser)
-            ->get(route('petugas.packages'))
-            ->assertForbidden();
+        $this->actingAs($hrdUser)->get(route('admin.dashboard'))->assertForbidden();
+        $this->actingAs($hrdUser)->get(route('hrd.dashboard'))->assertOk();
     }
 
     private function createRole(RoleName $roleName): Role

@@ -15,8 +15,10 @@ class LoginAccessTest extends TestCase
 
     protected function setUp(): void
     {
-        if (!extension_loaded('pdo_sqlite')) {
-            $this->markTestSkipped('pdo_sqlite extension is required for database feature tests.');
+        // Migrasi lama memakai fitur khusus MySQL; RefreshDatabase menghapus semua tabel, jadi jalankan HANYA pada
+        // database uji terpisah, mis. DB_CONNECTION=mysql DB_DATABASE=nama_database_uji php artisan test
+        if (in_array(getenv('DB_CONNECTION'), [false, '', 'sqlite'], true)) {
+            $this->markTestSkipped('Butuh MySQL pada database uji terpisah.');
         }
 
         parent::setUp();
@@ -43,37 +45,33 @@ class LoginAccessTest extends TestCase
         $this->assertAuthenticated();
     }
 
-    public function test_petugas_user_login_redirects_to_petugas_dashboard_and_sets_role_session(): void
+    public function test_hrd_and_employee_users_login_to_their_own_dashboards(): void
     {
-        $petugasRole = $this->createRole(RoleName::Petugas);
         $password = 'password123';
+        $cases = [
+            [RoleName::Hrd, 'hrd@example.com', 'hrd.dashboard', 'hrd'],
+            [RoleName::Employee, 'karyawan@example.com', 'employee.dashboard', 'employee'],
+        ];
 
-        User::factory()->create([
-            'email' => 'petugas@example.com',
-            'password' => $password,
-            'role_id' => $petugasRole->id,
-        ]);
+        foreach ($cases as [$roleName, $email, $dashboard, $prefix]) {
+            User::factory()->create(['email' => $email, 'password' => $password, 'role_id' => $this->createRole($roleName)->id]);
 
-        $response = $this->post(route('login.post'), [
-            'email' => 'petugas@example.com',
-            'password' => $password,
-        ]);
+            $this->post(route('login.post'), ['email' => $email, 'password' => $password])
+                ->assertRedirectToRoute($dashboard)
+                ->assertSessionHas('auth.role', $prefix);
+            $this->assertAuthenticated();
 
-        $response->assertRedirectToRoute('petugas.dashboard');
-        $response->assertSessionHas('auth.role', 'petugas');
-        $this->assertAuthenticated();
+            auth()->logout();
+            $this->flushSession();
+        }
     }
 
-    public function test_non_internal_user_cannot_login_to_internal_panel(): void
+    public function test_user_with_a_role_outside_the_application_cannot_login(): void
     {
-        $customerRole = $this->createRole(RoleName::Customer);
         $password = 'password123';
+        $role = Role::query()->create(['uuid' => (string) Str::uuid(), 'name' => 'Customer']);
 
-        User::factory()->create([
-            'email' => 'customer@example.com',
-            'password' => $password,
-            'role_id' => $customerRole->id,
-        ]);
+        User::factory()->create(['email' => 'customer@example.com', 'password' => $password, 'role_id' => $role->id]);
 
         $response = $this->from(route('login'))->post(route('login.post'), [
             'email' => 'customer@example.com',
