@@ -1,6 +1,6 @@
 @extends('layouts.auth.auth')
 
-@section('title', $title ?? 'Login — Todak Attendance')
+@section('title', $title ?? 'Login — '.\App\Support\Branding::name())
 
 @push('styles')
 <style>
@@ -324,8 +324,8 @@
     <section class="brand-panel">
         <div class="brand-content">
             <div class="brand-badge">
-                <img class="brand-logo" src="{{ asset('assets/etherno/public/icon_trans_white_1.png') }}" alt="Todak Attendance">
-                Todak Attendance Workforce System
+                <img class="brand-logo" src="{{ \App\Support\Branding::logoWhite() }}" alt="{{ \App\Support\Branding::name() }}">
+                {{ \App\Support\Branding::name() }} Workforce System
             </div>
             <h1 class="brand-title">Absensi kerja <span>lebih presisi.</span></h1>
             <p class="brand-copy">Catat kehadiran, kelola jadwal kerja, lokasi kantor, pengajuan izin, cuti, dan persetujuan dalam satu panel yang ringkas dan andal.</p>
@@ -348,9 +348,9 @@
 
     <section class="form-panel">
         <div class="login-card">
-            <img class="login-logo" src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="Todak Attendance">
+            <img class="login-logo" src="{{ \App\Support\Branding::logo() }}" alt="{{ \App\Support\Branding::name() }}">
             <div class="login-kicker">Secure Login</div>
-            <h2 class="login-title">Masuk ke Todak Attendance</h2>
+            <h2 class="login-title">Masuk ke {{ \App\Support\Branding::name() }}</h2>
             <p class="login-subtitle">Gunakan akun Anda untuk mengakses sistem kehadiran.</p>
 
             @if ($errors->any())

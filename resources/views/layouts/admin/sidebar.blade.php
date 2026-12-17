@@ -11,12 +11,12 @@
 <aside class="app-sidebar sticky" id="sidebar">
     <div class="main-sidebar-header">
         <a href="{{ route($dashboardRoute) }}" class="header-logo">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="desktop-logo">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="toggle-logo">
-            <img src="{{ asset('assets/etherno/public/icon_trans_white_1.png') }}" alt="logo" class="desktop-dark">
-            <img src="{{ asset('assets/etherno/public/icon_trans_white_1.png') }}" alt="logo" class="toggle-dark">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="desktop-white">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="toggle-white">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="desktop-logo">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="toggle-logo">
+            <img src="{{ \App\Support\Branding::logoWhite() }}" alt="logo" class="desktop-dark">
+            <img src="{{ \App\Support\Branding::logoWhite() }}" alt="logo" class="toggle-dark">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="desktop-white">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="toggle-white">
         </a>
     </div>
 
