@@ -27,7 +27,7 @@ use RuntimeException;
  * - Pengecualian: "Libur Nasional" dan libur lain menjadi data hari libur (tanpa baris absensi); "Cuti" dan
  *   "Cuti Bersama" menjadi status cuti; "Sakit" dan "Izin" menjadi status sakit dan izin; "WFH" dan "Dinas Luar"
  *   menjadi mode kerja WFH dan dinas luar. Tanpa pengecualian dan tanpa scan berarti tidak ada baris absensi (alpa).
- * - WFH dinilai seperti hari kantor (terlambat, pulang awal, tidak lengkap); dinas luar tidak dinilai.
+ * - WFH dinilai seperti hari kantor (terlambat, pulang awal, tidak lengkap; tanpa jam juga berhutang jam); dinas luar tidak dinilai.
  * - Menit terlambat, pulang awal, dan durasi kerja DIHITUNG ULANG dari jam scan dan shift karyawan pada tanggal itu
  *   (jadwal per tanggal didahulukan), bukan disalin dari berkas. Terlambat = masuk pada atau setelah jam masuk +
  *   toleransi, per menit.

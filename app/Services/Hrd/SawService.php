@@ -29,8 +29,8 @@ use Illuminate\Support\Str;
  * Kriteria kedisiplinan K1-K5 (data nyata, aturan perusahaan): alpa, % hari terlambat, rata-rata menit lewat
  * toleransi, hutang jam kerja terhadap panjang shift, dan absen tidak lengkap. Terlambat = absen masuk pada atau
  * setelah jam masuk shift + toleransi (dibandingkan per menit). Hari WFH adalah hari kerja biasa dari rumah dan
- * dinilai seperti hari kantor (keputusan pemilik 2026-12-16); WFH tanpa jam hanya dihitung hadir. Dinas luar,
- * meeting luar, dan kunjungan klien dihitung hadir tetapi tidak dinilai pada K2-K5. Hari setelah hari ini tidak dinilai.
+ * dinilai seperti hari kantor (keputusan pemilik 2026-12-16). WFH tanpa jam masuk dan pulang dihitung hadir, absen
+ * tidak lengkap, dan berhutang jam sepanjang shift (keputusan pemilik 2026-12-19). Dinas luar, meeting luar, dan kunjungan klien dihitung hadir tetapi tidak dinilai pada K2-K5. Hari setelah hari ini tidak dinilai.
  *
  * Hari terjadwal (hari wajib) ditentukan dari jadwal karyawan (employee_schedules), hari libur (holidays),
  * dan hari berlaku shift (shifts.applicable_days). Kerja pada hari tidak terjadwal tidak masuk kehadiran
@@ -503,6 +503,13 @@ class SawService
 
                 $count['present_days']++;
                 if ($remoteWithoutTime) {
+                    // WFH tanpa jam: absen tidak lengkap, dan jam kerja sehari itu menjadi hutang karena tidak tercatat.
+                    $count['office_days']++;
+                    if (! $date->isSameDay($today)) {
+                        $count['incomplete_days']++;
+                        $count['work_debt_minutes'] += $this->shiftLengthMinutes($attendance->shift ?? $employee->shift) ?? 0;
+                    }
+
                     continue;
                 }
                 if ($offsite) {
