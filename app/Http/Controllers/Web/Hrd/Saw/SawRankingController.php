@@ -21,20 +21,27 @@ class SawRankingController extends Controller
         $run = SawRun::query()->where('period_type', $type)->where('year', $year)->where('month', $month)->first();
         $items = $run === null ? null : SawResult::query()->where('run_id', $run->id)->with(['employee.department', 'employee.position'])->orderBy('rank_no')->orderBy('employee_id')->paginate(50)->withQueryString();
 
-        return view('pages.hrd.saw.ranking', ['title' => 'Peringkat Kinerja Karyawan (SAW)', 'type' => $type, 'year' => $year, 'month' => $month, 'run' => $run, 'items' => $items]);
+        return view('pages.hrd.saw.ranking', ['title' => 'Peringkat Kedisiplinan Karyawan (SAW)', 'type' => $type, 'year' => $year, 'month' => $month, 'run' => $run, 'items' => $items]);
     }
 
     public function generate(Request $request, SawService $sawService): RedirectResponse
     {
-        $payload = $request->validate(['type' => ['required', 'in:monthly,annual'], 'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year], 'month' => ['required', 'integer', 'between:1,12']]);
+        $payload = $request->validate(['type' => ['required', 'in:monthly,semester,annual'], 'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year], 'month' => ['required', 'integer', 'between:1,12']]);
+        $type = $payload['type'];
+        $year = (int) $payload['year'];
+        $month = $type === SawRun::PERIOD_SEMESTER ? self::semesterEndMonth((int) $payload['month']) : (int) $payload['month'];
+        $firstMonth = $type === SawRun::PERIOD_SEMESTER ? $month - 5 : $month;
 
-        if (Carbon::create((int) $payload['year'], (int) $payload['month'], 1)->startOfDay()->gt(now())) {
+        if (Carbon::create($year, $firstMonth, 1)->startOfDay()->gt(now())) {
             return back()->withInput()->withErrors(['month' => 'Periode tidak boleh di masa depan.']);
         }
 
-        $run = $payload['type'] === SawRun::PERIOD_ANNUAL
-            ? $sawService->generateAnnual((int) $payload['year'], (int) $payload['month'])
-            : $sawService->generateMonthly((int) $payload['year'], (int) $payload['month']);
+        $run = match ($type) {
+            SawRun::PERIOD_ANNUAL => $sawService->generateAnnual($year, $month),
+            SawRun::PERIOD_SEMESTER => $sawService->generateSemester($year, $month === 12 ? 2 : 1),
+            default => $sawService->generateMonthly($year, $month),
+        };
+        $payload['month'] = $month;
 
         return redirect()->route('hrd.saw.ranking', ['type' => $payload['type'], 'year' => $payload['year'], 'month' => $payload['month']])
             ->with('success', 'Penilaian SAW berhasil dihitung untuk '.$run->total_employees.' karyawan.');
@@ -67,8 +74,17 @@ class SawRankingController extends Controller
     private function period(Request $request): array
     {
         $default = now()->subMonthNoOverflow();
-        $type = $request->input('type') === SawRun::PERIOD_ANNUAL ? SawRun::PERIOD_ANNUAL : SawRun::PERIOD_MONTHLY;
+        $type = in_array($request->input('type'), [SawRun::PERIOD_ANNUAL, SawRun::PERIOD_SEMESTER], true) ? (string) $request->input('type') : SawRun::PERIOD_MONTHLY;
+        $month = min(12, max(1, (int) $request->input('month', $default->month)));
 
-        return [$type, (int) $request->input('year', $default->year), min(12, max(1, (int) $request->input('month', $default->month)))];
+        return [$type, (int) $request->input('year', $default->year), $type === SawRun::PERIOD_SEMESTER ? self::semesterEndMonth($month) : $month];
+    }
+
+    /**
+     * Semester disimpan dengan bulan akhirnya: bulan 1-6 menjadi 6 (semester 1), bulan 7-12 menjadi 12 (semester 2).
+     */
+    private static function semesterEndMonth(int $month): int
+    {
+        return $month <= 6 ? 6 : 12;
     }
 }

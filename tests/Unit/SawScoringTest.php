@@ -133,6 +133,35 @@ class SawScoringTest extends TestCase
         $this->assertEqualsWithDelta(1.0, $scored[7]['v'], 1e-9);
     }
 
+    public function test_cost_criteria_with_rating_five_as_best_normalize_by_the_maximum_and_weights_are_points(): void
+    {
+        // Pita K1 (alpa): 0 hari = 5, 1 = 4, 2 = 3, 3 = 2, 4 hari atau lebih = 1.
+        $days = [['rating' => 5, 'min_value' => 0.0], ['rating' => 4, 'min_value' => 1.0], ['rating' => 3, 'min_value' => 2.0], ['rating' => 2, 'min_value' => 3.0], ['rating' => 1, 'min_value' => 4.0]];
+        // Pita K3 (menit): 0 = 5, 15 = 4, 30 = 3, 60 = 2, 120 = 1.
+        $minutes = [['rating' => 5, 'min_value' => 0.0], ['rating' => 4, 'min_value' => 15.0], ['rating' => 3, 'min_value' => 30.0], ['rating' => 2, 'min_value' => 60.0], ['rating' => 1, 'min_value' => 120.0]];
+        $criteria = [
+            ['code' => 'K1', 'metric_key' => 'absent', 'type' => 'cost', 'rating_best_high' => true, 'weight' => 30.0, 'scales' => $days],
+            ['code' => 'K3', 'metric_key' => 'late', 'type' => 'cost', 'rating_best_high' => true, 'weight' => 20.0, 'scales' => $minutes],
+        ];
+
+        $this->assertSame(5, SawService::rate($days, 0));
+        $this->assertSame(4, SawService::rate($days, 1));
+        $this->assertSame(1, SawService::rate($days, 9));
+        $this->assertSame(4, SawService::rate($minutes, 29.99));
+        $this->assertSame(3, SawService::rate($minutes, 30));
+        $this->assertTrue(SawService::normalizesByMaximum($criteria[0]));
+        $this->assertFalse(SawService::normalizesByMaximum(['type' => 'cost']));
+
+        // Rating K1: 4, 2. Rating K3: 3, 5. r = R / R terbesar; V = (30 r1 + 20 r3) / 50.
+        $scored = SawService::score($criteria, [1 => ['absent' => 1, 'late' => 45], 2 => ['absent' => 3, 'late' => 0]]);
+
+        $this->assertSame(['K1' => 4, 'K3' => 3], $scored[1]['ratings']);
+        $this->assertEqualsWithDelta(1.0, $scored[1]['normalized']['K1'], 1e-6);
+        $this->assertEqualsWithDelta(0.6, $scored[1]['normalized']['K3'], 1e-6);
+        $this->assertEqualsWithDelta((30 * 1.0 + 20 * 0.6) / 50, $scored[1]['v'], 1e-6);
+        $this->assertEqualsWithDelta((30 * 0.5 + 20 * 1.0) / 50, $scored[2]['v'], 1e-6);
+    }
+
     public function test_rank_gives_equal_values_the_same_rank_and_skips_the_next(): void
     {
         $ranks = SawService::rank([1 => 0.8, 2 => 0.9, 3 => 0.8, 4 => 0.5]);

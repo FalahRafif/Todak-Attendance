@@ -36,6 +36,8 @@ class SawRun extends Model
 
     public const PERIOD_ANNUAL = 'annual';
 
+    public const PERIOD_SEMESTER = 'semester';
+
     protected $table = 'saw_runs';
 
     protected function casts(): array
@@ -64,5 +66,18 @@ class SawRun extends Model
     public function isAnnual(): bool
     {
         return $this->period_type === self::PERIOD_ANNUAL;
+    }
+
+    public function isSemester(): bool
+    {
+        return $this->period_type === self::PERIOD_SEMESTER;
+    }
+
+    /**
+     * Periode lebih dari satu bulan (semester atau tahunan): nilai V = rata-rata V bulanan.
+     */
+    public function isMultiMonth(): bool
+    {
+        return $this->period_type !== self::PERIOD_MONTHLY;
     }
 }

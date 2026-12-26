@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Web\Hrd\ActivityCalendarController;
 use App\Http\Controllers\Web\Hrd\AttendanceCorrectionController;
+use App\Http\Controllers\Web\Hrd\AttendanceImportController;
 use App\Http\Controllers\Web\Hrd\Attendances\AttendanceApprovalController;
 use App\Http\Controllers\Web\Hrd\Attendances\AttendanceIndexController;
 use App\Http\Controllers\Web\Hrd\Attendances\AttendanceMapController;
@@ -57,4 +58,6 @@ Route::prefix('hrd')->name('hrd.')->middleware(['auth', 'role:HRD'])->group(func
     Route::get('/saw/ranking/export', [SawRankingController::class, 'export'])->name('saw.ranking.export');
     Route::get('/saw/criteria', [SawCriteriaController::class, 'index'])->name('saw.criteria');
     Route::put('/saw/criteria', [SawCriteriaController::class, 'update'])->name('saw.criteria.update');
+    Route::get('/attendance-imports', [AttendanceImportController::class, 'index'])->name('attendance-imports');
+    Route::post('/attendance-imports', [AttendanceImportController::class, 'store'])->name('attendance-imports.store');
 });

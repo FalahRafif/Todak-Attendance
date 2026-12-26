@@ -23,7 +23,8 @@ use Tests\TestCase;
 
 /**
  * Metrik, penyimpanan, dan halaman SAW. Periode uji: November 2026 (Senin 2 November sampai Senin 30 November;
- * 21 hari kerja Senin-Jumat).
+ * 21 hari kerja Senin-Jumat). Kriteria bawaan sejak versi 0.0.7: K1-K5 (kedisiplinan dari aturan kerja perusahaan);
+ * kriteria lama C1-C5 tetap ada dalam keadaan tidak aktif dan dipakai lagi lewat useLegacyCriteria().
  */
 class SawServiceTest extends TestCase
 {
@@ -52,7 +53,7 @@ class SawServiceTest extends TestCase
         Carbon::setTestNow('2026-12-06 10:00:00');
         $this->employeeRole = Role::query()->firstOrCreate(['name' => RoleName::Employee->value], ['uuid' => (string) Str::uuid()]);
         $this->location = WorkLocation::query()->create(['uuid' => (string) Str::uuid(), 'name' => 'Kantor Uji', 'latitude' => -6.2, 'longitude' => 106.816666, 'radius_meter' => 100]);
-        $this->shift = Shift::query()->create(['uuid' => (string) Str::uuid(), 'name' => 'Shift 08-17', 'start_time' => '08:00:00', 'end_time' => '17:00:00', 'late_tolerance_minutes' => 15, 'is_overnight' => false, 'applicable_days' => 'weekday']);
+        $this->shift = Shift::query()->create(['uuid' => (string) Str::uuid(), 'name' => 'Shift 08-17', 'start_time' => '08:00:00', 'end_time' => '17:00:00', 'late_tolerance_minutes' => 30, 'is_overnight' => false, 'applicable_days' => 'weekday']);
         $this->saw = app(SawService::class);
     }
 
@@ -63,19 +64,113 @@ class SawServiceTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_default_criteria_are_seeded_with_weights_that_sum_to_one(): void
+    public function test_default_criteria_are_the_five_discipline_criteria_with_point_weights(): void
     {
-        $criteria = SawCriterion::query()->with('scales')->orderBy('sort_order')->get();
+        $active = SawCriterion::query()->with('scales')->where('is_active', true)->orderBy('sort_order')->get();
+        $legacy = SawCriterion::query()->where('is_active', false)->orderBy('sort_order')->get();
 
-        $this->assertSame(['C1', 'C2', 'C3', 'C4', 'C5'], $criteria->pluck('code')->all());
-        // Lembur (C5) adalah bonus tanpa bobot; keempat kriteria lain berjumlah 100% (30/25/20/10 dinormalkan proporsional).
-        $this->assertSame([false, false, false, false, true], $criteria->pluck('is_bonus')->all());
-        $this->assertEqualsWithDelta(1.0, $criteria->where('is_bonus', false)->sum('weight'), 1e-9);
-        $this->assertEqualsWithDelta(0.0, (float) $criteria->firstWhere('code', 'C5')->weight, 1e-9);
-        $this->assertEqualsWithDelta(0.3529, $criteria->firstWhere('code', 'C1')->weight, 1e-9);
-        $this->assertEqualsWithDelta(0.1177, $criteria->firstWhere('code', 'C4')->weight, 1e-9);
-        $this->assertSame(['benefit', 'cost', 'cost', 'cost', 'benefit'], $criteria->pluck('type')->all());
-        $this->assertTrue($criteria->every(fn (SawCriterion $criterion): bool => $criterion->scales->count() === 5 && (float) $criterion->scales->first()->min_value === 0.0));
+        $this->assertSame(['K1', 'K2', 'K3', 'K4', 'K5'], $active->pluck('code')->all());
+        $this->assertSame([30.0, 25.0, 20.0, 15.0, 10.0], $active->map(fn (SawCriterion $criterion): float => (float) $criterion->weight)->all());
+        $this->assertSame(['absent_days', 'late_day_rate', 'late_minutes_avg', 'work_debt_hours', 'incomplete_days'], $active->pluck('metric_key')->all());
+        $this->assertTrue($active->every(fn (SawCriterion $criterion): bool => $criterion->type === 'cost' && $criterion->rating_best_high && ! $criterion->is_bonus));
+        // Rating 5 = terbaik dengan batas bawah 0; batas naik tegas ke rating 1.
+        $this->assertSame([0.0, 1.0, 4.5, 9.0, 18.0], $active->firstWhere('code', 'K4')->scales->sortByDesc('rating')->map(fn ($scale): float => (float) $scale->min_value)->values()->all());
+        $this->assertSame([0.0, 10.0, 25.0, 50.0, 75.0], $active->firstWhere('code', 'K2')->scales->sortByDesc('rating')->map(fn ($scale): float => (float) $scale->min_value)->values()->all());
+
+        // Kriteria lama tidak dihapus: bobotnya diubah menjadi poin dan dinonaktifkan.
+        $this->assertSame(['C1', 'C2', 'C3', 'C4', 'C5'], $legacy->pluck('code')->all());
+        $this->assertEqualsWithDelta(35.29, (float) $legacy->firstWhere('code', 'C1')->weight, 1e-9);
+        $this->assertEqualsWithDelta(100.0, $legacy->where('is_bonus', false)->sum('weight'), 1e-9);
+        $this->assertTrue((bool) $legacy->firstWhere('code', 'C5')->is_bonus);
+    }
+
+    public function test_discipline_metrics_follow_the_company_rules(): void
+    {
+        $ramadan = Shift::query()->create(['uuid' => (string) Str::uuid(), 'name' => 'Shift Ramadan', 'start_time' => '08:00:00', 'end_time' => '16:30:00', 'late_tolerance_minutes' => 30, 'is_overnight' => false, 'applicable_days' => 'weekday']);
+        $employee = $this->makeEmployee('E-001');
+        EmployeeSchedule::query()->create(['uuid' => (string) Str::uuid(), 'employee_id' => $employee->id, 'shift_id' => $ramadan->id, 'schedule_date' => '2026-11-13', 'is_day_off' => false]);
+
+        $this->attendance($employee, '2026-11-02', '08:29', '17:29');            // tepat waktu, 540 menit
+        $this->attendance($employee, '2026-11-03', '08:30', '17:30');            // tepat di batas: terlambat 0 menit
+        $this->attendance($employee, '2026-11-04', '08:45:30', '17:00');         // terlambat 15 menit; 495 menit, hutang 45
+        $this->attendance($employee, '2026-11-05', '08:00', null);               // tidak lengkap
+        $this->attendance($employee, '2026-11-06', '10:00', '12:00', ['mode' => 'wfh']);          // hadir, tidak dinilai K2-K5
+        $this->attendance($employee, '2026-11-09', null, null, ['mode' => 'business_trip']);      // dinas luar tanpa scan
+        $this->attendance($employee, '2026-11-10', null, null, ['status' => 'sick']);
+        $this->attendance($employee, '2026-11-11', null, null, ['status' => 'leave']);
+        $this->attendance($employee, '2026-11-12', '07:50', '18:30');            // 640 menit: jam lebih 100, tidak menutup hutang
+        $this->attendance($employee, '2026-11-13', '08:10', '16:40', ['shift_id' => $ramadan->id]); // shift 8,5 jam: 510 menit, tanpa hutang
+
+        $metrics = $this->metricsFor('2026-11-01', '2026-11-30')[$employee->id];
+
+        $this->assertSame(21, $metrics['scheduled_days']);
+        $this->assertSame(19, $metrics['required_days']);
+        $this->assertSame(8, $metrics['present_days']);
+        $this->assertSame(11, $metrics['absent_days']);              // K1
+        $this->assertSame(6, $metrics['office_days']);
+        $this->assertSame(2, $metrics['offsite_days']);
+        $this->assertSame(6, $metrics['checkin_office_days']);
+        $this->assertSame(2, $metrics['late_days']);
+        $this->assertEqualsWithDelta(33.33, $metrics['late_day_rate'], 0.001);   // K2: 2 dari 6
+        $this->assertEqualsWithDelta(7.5, $metrics['late_minutes_avg'], 0.001);  // K3: (0 + 15) / 2
+        $this->assertSame(45, $metrics['work_debt_minutes']);
+        $this->assertEqualsWithDelta(0.75, $metrics['work_debt_hours'], 0.001);  // K4
+        $this->assertSame(1, $metrics['incomplete_days']);                       // K5
+        $this->assertSame(100, $metrics['extra_minutes']);
+        $this->assertSame(540 + 540 + 495 + 120 + 640 + 510, $metrics['work_minutes']);
+        $this->assertSame(8, $metrics['active_days']);
+
+        $row = $this->saw->calculateMonth(2026, 11)['rows'][$employee->id];
+        $this->assertSame(['K1' => 1, 'K2' => 3, 'K3' => 5, 'K4' => 5, 'K5' => 4], $row['ratings']);
+        $this->assertEqualsWithDelta(1.0, $row['v'], 1e-9);   // satu-satunya karyawan: r = 1 untuk semua kriteria
+    }
+
+    public function test_months_without_any_attendance_data_and_future_days_are_not_assessed(): void
+    {
+        $employee = $this->makeEmployee('E-001', ['join_date' => '2025-01-01']);
+        $this->attendance($employee, '2026-12-01', '08:00', '17:00');
+        $this->attendance($employee, '2026-12-04', '08:00', null);    // Jumat lalu: tidak lengkap
+        $this->attendance($employee, '2026-12-07', '08:00', null);    // hari ini sudah lewat batas uji (Senin 7 > 6)
+
+        $this->assertSame([], $this->saw->calculateMonth(2026, 10)['rows']);
+
+        $metrics = $this->metricsFor('2026-12-01', '2026-12-31')[$employee->id];
+        // 1-6 Desember: Selasa sampai Jumat = 4 hari kerja; tanggal sesudah hari ini tidak dihitung.
+        $this->assertSame(4, $metrics['scheduled_days']);
+        $this->assertSame(2, $metrics['absent_days']);
+        $this->assertSame(1, $metrics['incomplete_days']);
+    }
+
+    public function test_semester_value_is_the_mean_of_monthly_values_and_is_stored_with_its_last_month(): void
+    {
+        $employee = $this->makeEmployee('E-001', ['join_date' => '2025-01-01']);
+        $other = $this->makeEmployee('E-002', ['join_date' => '2025-01-01']);
+        foreach (['2026-07-01', '2026-08-03', '2026-11-02'] as $date) {
+            $this->attendance($employee, $date, '08:00', '17:00');
+            $this->attendance($other, $date, '09:15', '17:00');
+        }
+
+        $semester = $this->saw->calculateSemester(2026, 2);
+        $row = $semester['rows'][$employee->id];
+
+        // Juli, Agustus, November punya data; September dan Oktober tanpa data; Desember belum lewat seluruhnya tetapi tanpa data.
+        $this->assertSame(['2026-07', '2026-08', '2026-11'], array_keys($row['monthly_values']));
+        $this->assertSame(3, $row['months_counted']);
+        $this->assertEqualsWithDelta(array_sum($row['monthly_values']) / 3, $row['v'], 1e-5);
+        $this->assertSame(1, $row['rank_no']);
+        $this->assertSame(2, $semester['rows'][$other->id]['rank_no']);
+
+        $run = $this->saw->generateSemester(2026, 2);
+        $this->assertSame(SawRun::PERIOD_SEMESTER, $run->period_type);
+        $this->assertSame(12, $run->month);
+        $this->assertSame('2026-07-01', $run->start_date->toDateString());
+        $this->assertSame('2026-12-31', $run->end_date->toDateString());
+
+        $hrd = $this->makeUser(RoleName::Hrd);
+        $this->actingAs($hrd)->post(route('hrd.saw.ranking.generate'), ['type' => 'semester', 'year' => 2026, 'month' => 8])
+            ->assertRedirect(route('hrd.saw.ranking', ['type' => 'semester', 'year' => 2026, 'month' => 12]));
+        $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'semester', 'year' => 2026, 'month' => 9]))
+            ->assertOk()->assertSee('Semester 2 (Juli-Desember) 2026')->assertSee('Karyawan E-001');
     }
 
     public function test_monthly_metrics_follow_the_agreed_definitions(): void
@@ -156,7 +251,7 @@ class SawServiceTest extends TestCase
 
         $this->assertSame(SawRun::PERIOD_MONTHLY, $run->period_type);
         $this->assertSame(2, $run->total_employees);
-        $this->assertCount(5, $run->criteria_snapshot);
+        $this->assertSame(['K1', 'K2', 'K3', 'K4', 'K5'], array_column($run->criteria_snapshot, 'code'));
         $results = SawResult::query()->where('run_id', $run->id)->orderBy('rank_no')->get();
         $this->assertSame($best->id, $results[0]->employee_id);
         $this->assertSame(1, $results[0]->rank_no);
@@ -170,15 +265,15 @@ class SawServiceTest extends TestCase
         $this->attendance($employee, '2026-11-02', '08:00', '17:00');
 
         $first = $this->saw->generateMonthly(2026, 11);
-        SawCriterion::query()->where('code', 'C1')->update(['weight' => 0.4]);
+        SawCriterion::query()->where('code', 'K1')->update(['weight' => 40]);
 
-        $this->assertEqualsWithDelta(0.3529, SawRun::query()->find($first->id)->criteria_snapshot[0]['weight'], 1e-9);
+        $this->assertEqualsWithDelta(30.0, SawRun::query()->find($first->id)->criteria_snapshot[0]['weight'], 1e-9);
 
         $second = $this->saw->generateMonthly(2026, 11);
 
         $this->assertSame($first->id, $second->id);
         $this->assertSame(1, SawResult::query()->where('run_id', $first->id)->count());
-        $this->assertEqualsWithDelta(0.4, SawRun::query()->find($first->id)->criteria_snapshot[0]['weight'], 1e-9);
+        $this->assertEqualsWithDelta(40.0, SawRun::query()->find($first->id)->criteria_snapshot[0]['weight'], 1e-9);
     }
 
     public function test_annual_value_is_the_mean_of_monthly_values(): void
@@ -200,12 +295,12 @@ class SawServiceTest extends TestCase
         $november = $this->saw->calculateMonth(2026, 11)['rows'][$employee->id]['v'];
         $row = $annual['rows'][$employee->id];
 
-        // Bulan tanpa data tetap dinilai (hari wajib ada, kehadiran 0) dan sama untuk kedua karyawan.
-        $this->assertSame(12, $row['months_counted']);
-        $this->assertCount(12, $row['monthly_values']);
+        // Bulan tanpa data absensi sama sekali tidak dinilai: hanya Oktober dan November yang dirata-rata.
+        $this->assertSame(2, $row['months_counted']);
+        $this->assertCount(2, $row['monthly_values']);
         $this->assertEqualsWithDelta($october, $row['monthly_values']['2026-10'], 1e-9);
         $this->assertEqualsWithDelta($november, $row['monthly_values']['2026-11'], 1e-9);
-        $this->assertEqualsWithDelta(array_sum($row['monthly_values']) / 12, $row['v'], 1e-5);
+        $this->assertEqualsWithDelta(($october + $november) / 2, $row['v'], 1e-5);
         $this->assertSame(1, $row['rank_no']);
         $this->assertSame(2, $annual['rows'][$other->id]['rank_no']);
         $this->assertGreaterThan($annual['rows'][$other->id]['v'], $row['v']);
@@ -243,14 +338,15 @@ class SawServiceTest extends TestCase
         $hrd = $this->makeUser(RoleName::Hrd);
 
         $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'annual', 'year' => 2026, 'month' => 11]))
-            ->assertOk()->assertSee('belum dihitung')->assertSee('Peringkat Kinerja (SAW)')->assertSee('Kriteria dan Bobot SAW');
+            ->assertOk()->assertSee('belum dihitung')->assertSee('Peringkat Kedisiplinan (SAW)')->assertSee('Kriteria dan Bobot SAW')->assertSee('Impor Absensi Fingerprint');
         $this->actingAs($hrd)->get(route('hrd.saw.criteria'))
-            ->assertOk()->assertSee('Kehadiran')->assertSee('Lembur')->assertSee('weights[C1]', false)->assertSee('scales[C5][5]', false);
+            ->assertOk()->assertSee('Ketidakhadiran tanpa keterangan')->assertSee('Kriteria lama yang tidak aktif')->assertSee('Lembur')
+            ->assertSee('weights[K1]', false)->assertSee('scales[K5][5]', false)->assertSee('4 hari atau lebih')->assertSee('weights[C1]', false);
 
         $this->saw->generateAnnual(2026, 11);
 
         $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'annual', 'year' => 2026, 'month' => 11]))
-            ->assertOk()->assertSee('Karyawan E-001')->assertSee('C5 Lembur');
+            ->assertOk()->assertSee('Karyawan E-001')->assertSee('K1 Ketidakhadiran tanpa keterangan')->assertSee('Hari kerja aktif')->assertDontSee('C5 Lembur');
         $csv = $this->actingAs($hrd)->get(route('hrd.saw.ranking.export', ['type' => 'annual', 'year' => 2026, 'month' => 11]));
         $csv->assertOk();
         $this->assertStringContainsString('Karyawan E-001', $csv->streamedContent());
@@ -272,30 +368,40 @@ class SawServiceTest extends TestCase
         $this->assertSame(0, SawRun::query()->where('year', 2026)->where('month', 7)->count());
     }
 
-    public function test_criteria_update_requires_weights_of_100_and_ascending_scales(): void
+    public function test_criteria_update_requires_whole_points_and_scales_rising_from_the_best_rating(): void
     {
         $hrd = $this->makeUser(RoleName::Hrd);
         $valid = $this->criteriaPayload();
 
         $badWeight = $valid;
-        $badWeight['weights']['C1'] = 31;
-        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $badWeight)->assertSessionHasErrors('weights');
+        $badWeight['weights']['K1'] = 30.5;
+        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $badWeight)->assertSessionHasErrors('weights.K1');
 
+        // K2: rating 5 = 0, 4 = 10, 3 = 25, ... ; rating 3 tidak boleh di bawah rating 4.
         $badScale = $valid;
-        $badScale['scales']['C2'][3] = 10;
-        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $badScale)->assertSessionHasErrors('scales.C2');
+        $badScale['scales']['K2'][3] = 5;
+        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $badScale)->assertSessionHasErrors('scales.K2');
 
-        $this->assertEqualsWithDelta(0.3529, (float) SawCriterion::query()->where('code', 'C1')->value('weight'), 1e-9);
+        $badBest = $valid;
+        $badBest['scales']['K3'][5] = 1;
+        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $badBest)->assertSessionHasErrors('scales.K3');
 
+        $this->assertEqualsWithDelta(30.0, (float) SawCriterion::query()->where('code', 'K1')->value('weight'), 1e-9);
+
+        // Jumlah poin tidak harus 100; kriteria lama yang tidak aktif boleh tetap berbobot pecahan.
         $good = $valid;
-        $good['weights'] = ['C1' => 40, 'C2' => 25, 'C3' => 25, 'C4' => 10, 'C5' => 0];
+        $good['weights']['K1'] = 40;
+        $good['scales']['K4'] = [5 => 0, 4 => 2, 3 => 4.5, 2 => 9, 1 => 18];
         $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $good)->assertRedirect(route('hrd.saw.criteria'))->assertSessionHas('success');
-        $this->assertEqualsWithDelta(0.4, (float) SawCriterion::query()->where('code', 'C1')->value('weight'), 1e-9);
-        $this->assertTrue((bool) SawCriterion::query()->where('code', 'C5')->value('is_bonus'));
+        $this->assertEqualsWithDelta(40.0, (float) SawCriterion::query()->where('code', 'K1')->value('weight'), 1e-9);
+        $this->assertEqualsWithDelta(2.0, (float) SawCriterion::query()->where('code', 'K4')->first()->scales()->where('rating', 4)->value('min_value'), 1e-9);
+        $this->assertFalse((bool) SawCriterion::query()->where('code', 'C1')->value('is_active'));
+        $this->assertEqualsWithDelta(35.29, (float) SawCriterion::query()->where('code', 'C1')->value('weight'), 1e-9);
     }
 
     public function test_bonus_weight_is_ignored_and_at_least_one_scoring_criterion_is_required(): void
     {
+        $this->useLegacyCriteria();
         $hrd = $this->makeUser(RoleName::Hrd);
 
         // Bobot kriteria bonus tidak dihitung dan boleh tidak dikirim (kolom nonaktif di formulir).
@@ -314,17 +420,20 @@ class SawServiceTest extends TestCase
         }
         $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $allBonus)->assertSessionHasErrors('active');
 
-        // Lembur dikembalikan sebagai kriteria berbobot: bobot wajib dan jumlahnya 100%.
+        // Lembur dikembalikan sebagai kriteria berbobot: poin wajib diisi.
         $scored = $this->criteriaPayload();
         unset($scored['bonus']['C5']);
-        $scored['weights'] = ['C1' => 30, 'C2' => 25, 'C3' => 20, 'C4' => 10, 'C5' => 15];
+        $scored['weights'] = ['C1' => 30, 'C2' => 25, 'C3' => 20, 'C4' => 10];
+        $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $scored)->assertSessionHasErrors('weights.C5');
+        $scored['weights']['C5'] = 15;
         $this->actingAs($hrd)->put(route('hrd.saw.criteria.update'), $scored)->assertSessionHasNoErrors();
         $this->assertFalse((bool) SawCriterion::query()->where('code', 'C5')->value('is_bonus'));
-        $this->assertEqualsWithDelta(0.15, (float) SawCriterion::query()->where('code', 'C5')->value('weight'), 1e-9);
+        $this->assertEqualsWithDelta(15.0, (float) SawCriterion::query()->where('code', 'C5')->value('weight'), 1e-9);
     }
 
     public function test_overtime_bonus_is_rated_and_shown_but_does_not_change_v_or_rank(): void
     {
+        $this->useLegacyCriteria();
         $plain = $this->makeEmployee('E-001');
         $overtime = $this->makeEmployee('E-002');
         foreach (['2026-11-02', '2026-11-03', '2026-11-05'] as $date) {
@@ -350,7 +459,8 @@ class SawServiceTest extends TestCase
         $valueIndex = array_search('Nilai Preferensi V', $headers, true);
         $this->assertNotFalse($valueIndex);
         $this->assertStringStartsWith('Bonus C5 Lembur', $headers[$valueIndex + 1]);
-        $this->assertCount($valueIndex + 3, $headers);
+        // Setelah V: 2 kolom bonus, lalu jam lebih, WFH/dinas luar, cuti, sakit/izin, dan bulan dinilai.
+        $this->assertCount($valueIndex + 8, $headers);
         $this->assertCount(count($headers), $this->saw->exportRows($run)[0]);
 
         $hrd = $this->makeUser(RoleName::Hrd);
@@ -358,13 +468,24 @@ class SawServiceTest extends TestCase
             ->assertOk()->assertSee('tidak masuk bobot, nilai V, dan peringkat');
     }
 
+    /**
+     * Pakai lagi kriteria lama C1-C5 (bobot poin 35,29/29,41/23,53/11,77, lembur bonus) dan nonaktifkan K1-K5.
+     */
+    private function useLegacyCriteria(): void
+    {
+        SawCriterion::query()->where('code', 'like', 'K%')->update(['is_active' => false]);
+        SawCriterion::query()->where('code', 'like', 'C%')->update(['is_active' => true]);
+    }
+
     /** @return array<string, array<string, mixed>> */
     private function criteriaPayload(): array
     {
         $payload = ['weights' => [], 'scales' => [], 'active' => [], 'bonus' => []];
         foreach (SawCriterion::query()->with('scales')->get() as $criterion) {
-            $payload['weights'][$criterion->code] = (float) $criterion->weight * 100;
-            $payload['active'][$criterion->code] = 1;
+            $payload['weights'][$criterion->code] = (float) $criterion->weight;
+            if ($criterion->is_active) {
+                $payload['active'][$criterion->code] = 1;
+            }
             if ($criterion->is_bonus) {
                 $payload['bonus'][$criterion->code] = 1;
             }
@@ -409,7 +530,7 @@ class SawServiceTest extends TestCase
     }
 
     /**
-     * @param  array{status?: string, late_minutes?: int, early_leave_minutes?: int, check_out_next_day?: bool, shift_id?: int}  $options
+     * @param  array{status?: string, late_minutes?: int, early_leave_minutes?: int, check_out_next_day?: bool, shift_id?: int, mode?: string}  $options
      */
     private function attendance(Employee $employee, string $date, ?string $checkIn, ?string $checkOut, array $options = []): Attendance
     {
@@ -422,8 +543,9 @@ class SawServiceTest extends TestCase
             'shift_id' => $options['shift_id'] ?? $this->shift->id,
             'work_location_id' => $this->location->id,
             'attendance_date' => $date,
-            'check_in_at' => $checkIn === null ? null : $date.' '.$checkIn.':00',
+            'check_in_at' => $checkIn === null ? null : $date.' '.$checkIn.(strlen($checkIn) === 5 ? ':00' : ''),
             'check_out_at' => $checkOut === null ? null : $checkOutDate.' '.$checkOut.':00',
+            'check_in_work_mode_id' => isset($options['mode']) ? Reference::query()->where('group_id', 'WORK_MODE')->where('description', $options['mode'])->value('id') : null,
             'late_minutes' => $options['late_minutes'] ?? 0,
             'early_leave_minutes' => $options['early_leave_minutes'] ?? 0,
             'status_id' => Reference::query()->where('group_id', 'ATTENDANCE_STATUS')->where('description', $status)->value('id'),

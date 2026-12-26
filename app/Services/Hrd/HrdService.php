@@ -16,6 +16,7 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDetail;
 use App\Models\Position;
 use App\Models\Reference;
+use App\Models\SawRun;
 use App\Models\Setting;
 use App\Models\Shift;
 use App\Models\WorkLocation;
@@ -41,7 +42,18 @@ class HrdService
             'pendingLeaves' => LeaveRequest::query()->whereHas('employee')->where('status_id', $this->approvalStatusId('pending'))->count(),
             'pendingCorrections' => AttendanceCorrectionRequest::query()->whereHas('employee')->where('status_id', $this->approvalStatusId('pending'))->count(),
             'recentAttendances' => $this->attendanceBaseQuery()->whereDate('attendance_date', $today)->latest('attendance_date')->limit(8)->get(),
+            'latestSawRun' => $latestRun = $this->latestMonthlySawRun(),
+            'topDiscipline' => $latestRun?->results()->with('employee.department')->orderBy('rank_no')->limit(5)->get() ?? collect(),
         ];
+    }
+
+    /**
+     * Hasil penghitungan peringkat kedisiplinan bulanan terbaru (bulan paling akhir yang sudah dihitung).
+     */
+    private function latestMonthlySawRun(): ?SawRun
+    {
+        return SawRun::query()->where('period_type', SawRun::PERIOD_MONTHLY)->where('delete_status', false)
+            ->orderByDesc('year')->orderByDesc('month')->first();
     }
 
     public function attendancePageData(Request $request, string $title, $query = null, bool $paginate = true): array
