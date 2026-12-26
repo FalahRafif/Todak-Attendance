@@ -36,7 +36,7 @@
             <div class="ka-hrd-meta mt-3">
                 <strong>Format.</strong> Kolom wajib: Tanggal, Nama, Scan Masuk, Scan Pulang, Pengecualian (kolom lain diabaikan). Tanggal "2 Jan 2026" atau "2026-01-02"; jam "8:05"; kosong ditulis "-".
                 Nama harus sama dengan nama lengkap karyawan di aplikasi.
-                Pengecualian: Libur Nasional menjadi data hari libur; Cuti dan Cuti Bersama menjadi status cuti; Sakit dan Izin menjadi status sakit dan izin; WFH dan Dinas Luar menjadi mode kerja di luar kantor; baris tanpa scan dan tanpa pengecualian tidak disimpan (alpa).
+                Pengecualian: Libur Nasional menjadi data hari libur; Cuti dan Cuti Bersama menjadi status cuti; Sakit dan Izin menjadi status sakit dan izin; WFH menjadi mode kerja WFH dan dinilai seperti hari kantor; Dinas Luar menjadi mode kerja dinas luar (jam tidak dinilai); baris tanpa scan dan tanpa pengecualian tidak disimpan (alpa).
                 Menit terlambat dan durasi dihitung ulang dari jam scan dan shift karyawan pada tanggal itu. Absensi yang dicatat lewat aplikasi tidak ditimpa; impor ulang berkas yang sama memperbarui hasil impor sebelumnya.
             </div>
         </div>

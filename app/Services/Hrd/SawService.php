@@ -28,8 +28,9 @@ use Illuminate\Support\Str;
  *
  * Kriteria kedisiplinan K1-K5 (data nyata, aturan perusahaan): alpa, % hari terlambat, rata-rata menit lewat
  * toleransi, hutang jam kerja terhadap panjang shift, dan absen tidak lengkap. Terlambat = absen masuk pada atau
- * setelah jam masuk shift + toleransi (dibandingkan per menit). Hari WFH dan dinas luar dihitung hadir tetapi tidak
- * dinilai pada K2-K5. Hari setelah hari ini tidak dinilai.
+ * setelah jam masuk shift + toleransi (dibandingkan per menit). Hari WFH adalah hari kerja biasa dari rumah dan
+ * dinilai seperti hari kantor (keputusan pemilik 2026-12-16); WFH tanpa jam hanya dihitung hadir. Dinas luar,
+ * meeting luar, dan kunjungan klien dihitung hadir tetapi tidak dinilai pada K2-K5. Hari setelah hari ini tidak dinilai.
  *
  * Hari terjadwal (hari wajib) ditentukan dari jadwal karyawan (employee_schedules), hari libur (holidays),
  * dan hari berlaku shift (shifts.applicable_days). Kerja pada hari tidak terjadwal tidak masuk kehadiran
@@ -42,8 +43,8 @@ class SawService
 {
     public const DEFAULT_OVERTIME_MIN_MINUTES = 30;
 
-    /** Mode kerja di luar kantor: hadir, tetapi jam masuk dan durasinya tidak dinilai (K2-K5). */
-    public const OFFSITE_WORK_MODES = ['wfh', 'business_trip', 'outside_meeting', 'client_visit'];
+    /** Mode kerja di luar kantor: hadir, tetapi jam masuk dan durasinya tidak dinilai (K2-K5). WFH tidak termasuk. */
+    public const OFFSITE_WORK_MODES = ['business_trip', 'outside_meeting', 'client_visit'];
 
     /** Metrik yang dijumlahkan untuk periode lebih dari satu bulan. */
     private const SUMMABLE = ['late_early_minutes', 'incomplete_days', 'sick_permission_days', 'overtime_minutes', 'scheduled_days', 'leave_days', 'present_days', 'required_days', 'absent_days', 'overtime_days',
@@ -401,7 +402,7 @@ class SawService
             $headers[] = 'Bonus '.$criterion['code'].' '.$criterion['name'].' ('.$criterion['unit'].')';
             $headers[] = 'Bonus '.$criterion['code'].' Rating';
         }
-        array_push($headers, 'Jam Lebih (informasi)', 'WFH/Dinas Luar (hari)', 'Cuti (hari)', 'Sakit/Izin (hari)', 'Bulan Dinilai');
+        array_push($headers, 'Jam Lebih (informasi)', 'Dinas/Tugas Luar (hari)', 'Cuti (hari)', 'Sakit/Izin (hari)', 'Bulan Dinilai');
 
         return $headers;
     }
@@ -494,11 +495,15 @@ class SawService
                 $hasIn = $attendance->check_in_at !== null;
                 $hasOut = $attendance->check_out_at !== null;
                 $offsite = $this->isOffsite($attendance);
-                if (! $hasIn && ! $hasOut && ! $offsite) {
+                $remoteWithoutTime = ! $hasIn && ! $hasOut && $this->workMode($attendance) === 'wfh';
+                if (! $hasIn && ! $hasOut && ! $offsite && ! $remoteWithoutTime) {
                     continue;
                 }
 
                 $count['present_days']++;
+                if ($remoteWithoutTime) {
+                    continue;
+                }
                 if ($offsite) {
                     $count['offsite_days']++;
                     if ($hasIn && $hasOut) {
@@ -559,9 +564,12 @@ class SawService
      */
     private function isOffsite(Attendance $attendance): bool
     {
-        $mode = $attendance->checkInWorkMode?->description ?? ($attendance->check_in_at === null ? $attendance->checkOutWorkMode?->description : null);
+        return in_array($this->workMode($attendance), self::OFFSITE_WORK_MODES, true);
+    }
 
-        return in_array($mode, self::OFFSITE_WORK_MODES, true);
+    private function workMode(Attendance $attendance): ?string
+    {
+        return $attendance->checkInWorkMode?->description ?? ($attendance->check_in_at === null ? $attendance->checkOutWorkMode?->description : null);
     }
 
     /**

@@ -26,7 +26,8 @@ use RuntimeException;
  * - Nama dicocokkan dengan nama lengkap karyawan (tanpa beda huruf besar kecil). Nama yang tidak dikenal ditolak.
  * - Pengecualian: "Libur Nasional" dan libur lain menjadi data hari libur (tanpa baris absensi); "Cuti" dan
  *   "Cuti Bersama" menjadi status cuti; "Sakit" dan "Izin" menjadi status sakit dan izin; "WFH" dan "Dinas Luar"
- *   menjadi mode kerja di luar kantor. Tanpa pengecualian dan tanpa scan berarti tidak ada baris absensi (alpa).
+ *   menjadi mode kerja WFH dan dinas luar. Tanpa pengecualian dan tanpa scan berarti tidak ada baris absensi (alpa).
+ * - WFH dinilai seperti hari kantor (terlambat, pulang awal, tidak lengkap); dinas luar tidak dinilai.
  * - Menit terlambat, pulang awal, dan durasi kerja DIHITUNG ULANG dari jam scan dan shift karyawan pada tanggal itu
  *   (jadwal per tanggal didahulukan), bukan disalin dari berkas. Terlambat = masuk pada atau setelah jam masuk +
  *   toleransi, per menit.
@@ -200,17 +201,18 @@ class FingerprintImportService
         $total = 0;
         if ($status === null) {
             $limit = Carbon::parse($day.' '.$shift->start_time)->addMinutes((int) $shift->late_tolerance_minutes);
-            $isLate = $in !== null && $mode === 'office' && $in->gte($limit);
+            $assessed = ! in_array($mode, SawService::OFFSITE_WORK_MODES, true);
+            $isLate = $in !== null && $assessed && $in->gte($limit);
             $late = $isLate ? intdiv($in->getTimestamp() - $limit->getTimestamp(), 60) : 0;
             if ($out !== null) {
                 $end = Carbon::parse($day.' '.$shift->end_time);
                 if ($shift->is_overnight && $end->lte(Carbon::parse($day.' '.$shift->start_time))) {
                     $end->addDay();
                 }
-                $early = $mode === 'office' ? max(0, intdiv($end->getTimestamp() - $out->getTimestamp(), 60)) : 0;
+                $early = $assessed ? max(0, intdiv($end->getTimestamp() - $out->getTimestamp(), 60)) : 0;
             }
             $total = $in !== null && $out !== null ? intdiv($out->getTimestamp() - $in->getTimestamp(), 60) : 0;
-            $status = $in === null && $out !== null && $mode === 'office' ? 'incomplete' : ($isLate ? 'late' : 'present');
+            $status = $in === null && $out !== null && $assessed ? 'incomplete' : ($isLate ? 'late' : 'present');
         }
         $modeId = $mode === null ? null : $this->referenceId('WORK_MODE', $mode);
         $note = 'Impor fingerprint'.($exception !== '-' ? ': '.$exception : '');
