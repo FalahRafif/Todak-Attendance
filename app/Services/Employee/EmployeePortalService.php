@@ -15,6 +15,7 @@ use App\Models\Reference;
 use App\Models\User;
 use App\Services\ActivityLogService;
 use App\Services\AttachmentSecurityService;
+use App\Support\DateRange;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -89,21 +90,19 @@ class EmployeePortalService
 
     public function historyData(Request $request): array
     {
-        $month = Carbon::parse($request->input('month', now()->format('Y-m')));
-        $query = $this->historyQuery()->whereYear('attendance_date', $month->year)->whereMonth('attendance_date', $month->month);
+        $range = DateRange::fromRequest($request, DateRange::MONTH);
+        $query = $this->historyQuery()->whereDate('attendance_date', '>=', $range->start)->whereDate('attendance_date', '<=', $range->end);
         $query->when($request->filled('status_id'), fn ($q) => $q->where('status_id', $request->integer('status_id')));
 
-        return ['title' => 'Riwayat Absensi', 'month' => $month, 'items' => $query->paginate(10)->withQueryString(), 'statuses' => Reference::query()->whereIn('description', ['present', 'late', 'leave', 'sick', 'permission', 'pending_approval'])->orderBy('description')->get()];
+        return ['title' => 'Riwayat Absensi', 'range' => $range, 'items' => $query->paginate(10)->withQueryString(), 'statuses' => Reference::query()->where('group_id', 'ATTENDANCE_STATUS')->whereIn('description', ['present', 'late', 'leave', 'sick', 'permission', 'pending_approval'])->orderBy('description')->get()];
     }
 
     public function calendarData(Request $request): array
     {
         $employee = $this->employee();
-        $start = Carbon::parse($request->input('start_date', now()->startOfMonth()->format('Y-m-d')))->startOfDay();
-        $end = Carbon::parse($request->input('end_date', now()->endOfMonth()->format('Y-m-d')))->endOfDay();
-        if ($start->diffInMonths($end) > 2 || $end->lt($start)) {
-            $end = $start->copy()->addMonths(2)->endOfMonth();
-        }
+        $range = DateRange::fromRequest($request, DateRange::YEAR)->limitedToOneYear();
+        $start = $range->start;
+        $end = $range->end;
         $attendances = Attendance::query()
             ->with(['shift', 'workLocation', 'status'])
             ->where('employee_id', $employee->id)
@@ -178,7 +177,7 @@ class EmployeePortalService
                 return $events;
             });
 
-        return ['title' => 'Kalender Absensi', 'startDate' => $start, 'endDate' => $end, 'events' => $attendanceEvents->merge($holidayEvents)->merge($leaveDetailEvents)->merge($leaveEvents)->values()];
+        return ['title' => 'Kalender Absensi', 'range' => $range, 'startDate' => $start, 'endDate' => $end, 'events' => $attendanceEvents->merge($holidayEvents)->merge($leaveDetailEvents)->merge($leaveEvents)->values()];
     }
 
     public function attendanceDetailData(int $id): array
@@ -192,21 +191,21 @@ class EmployeePortalService
     public function leaveListData(Request $request): array
     {
         $query = LeaveRequest::query()->with(['leaveType', 'status'])->where('employee_id', $this->employee()->id);
+        $range = DateRange::fromRequest($request);
         $query->when($request->filled('status_id'), fn ($q) => $q->where('status_id', $request->integer('status_id')))
-            ->when($request->filled('leave_type_id'), fn ($q) => $q->where('leave_type_id', $request->integer('leave_type_id')))
-            ->when($request->filled('month'), function ($q) use ($request): void {
-                $month = Carbon::parse($request->input('month'));
-                $q->whereYear('start_date', $month->year)->whereMonth('start_date', $month->month);
-            });
+            // cocokkan lewat nama jenis: data lama bisa memakai referensi 'permission' dari kelompok status absensi
+            ->when($request->filled('leave_type_id'), fn ($q) => $q->whereIn('leave_type_id', Reference::query()->where('description', Reference::query()->whereKey($request->integer('leave_type_id'))->value('description'))->pluck('id')))
+            // pengajuan yang beririsan dengan rentang, termasuk yang mulai sebelum rentang
+            ->when($range->start !== null, fn ($q) => $q->whereDate('end_date', '>=', $range->start)->whereDate('start_date', '<=', $range->end));
 
-        return ['title' => 'Pengajuan Izin/Cuti', 'items' => $query->latest('start_date')->paginate(10)->withQueryString(), 'statuses' => $this->approvalStatuses(), 'leaveTypes' => Reference::query()->whereIn('description', ['annual_leave', 'sick_leave', 'permission'])->get()];
+        return ['title' => 'Pengajuan Izin/Cuti', 'range' => $range, 'items' => $query->latest('start_date')->paginate(10)->withQueryString(), 'statuses' => $this->approvalStatuses(), 'leaveTypes' => Reference::query()->where('group_id', 'LEAVE_TYPE')->whereIn('description', ['annual_leave', 'sick_leave', 'permission'])->get()];
     }
 
     public function leaveFormData(): array
     {
         $employee = $this->employee();
 
-        return ['title' => 'Buat Pengajuan Izin/Cuti', 'leaveTypes' => Reference::query()->whereIn('description', ['annual_leave', 'sick_leave', 'permission'])->get(), 'leaveBalance' => $this->annualLeaveBalance($employee)];
+        return ['title' => 'Buat Pengajuan Izin/Cuti', 'leaveTypes' => Reference::query()->where('group_id', 'LEAVE_TYPE')->whereIn('description', ['annual_leave', 'sick_leave', 'permission'])->get(), 'leaveBalance' => $this->annualLeaveBalance($employee)];
     }
 
     public function leaveDetailData(int $id): array
@@ -243,13 +242,11 @@ class EmployeePortalService
     public function correctionListData(Request $request): array
     {
         $query = AttendanceCorrectionRequest::query()->with('status')->where('employee_id', $this->employee()->id);
+        $range = DateRange::fromRequest($request);
         $query->when($request->filled('status_id'), fn ($q) => $q->where('status_id', $request->integer('status_id')))
-            ->when($request->filled('month'), function ($q) use ($request): void {
-                $month = Carbon::parse($request->input('month'));
-                $q->whereYear('correction_date', $month->year)->whereMonth('correction_date', $month->month);
-            });
+            ->when($range->start !== null, fn ($q) => $q->whereDate('correction_date', '>=', $range->start)->whereDate('correction_date', '<=', $range->end));
 
-        return ['title' => 'Koreksi Absensi', 'items' => $query->latest('correction_date')->paginate(10)->withQueryString(), 'statuses' => $this->approvalStatuses()];
+        return ['title' => 'Koreksi Absensi', 'range' => $range, 'items' => $query->latest('correction_date')->paginate(10)->withQueryString(), 'statuses' => $this->approvalStatuses()];
     }
 
     public function correctionFormData(): array

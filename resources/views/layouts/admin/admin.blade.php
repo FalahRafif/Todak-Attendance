@@ -8,6 +8,7 @@
 
 	@include('layouts.admin.assets')
 	@stack('styles')
+	@include('layouts.admin.dark-mode')
 	<style>
 		@media (min-width: 992px) {
 			.app-content {

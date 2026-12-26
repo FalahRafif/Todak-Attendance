@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\URL;
 class AppServiceProvider extends ServiceProvider
@@ -26,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Model::preventSilentlyDiscardingAttributes($this->app->isLocal());
+        Paginator::defaultView('vendor.pagination.ka');
 
         $this->loadMigrationsFrom(database_path('migrations/0.0.1'));
         $this->loadMigrationsFrom(database_path('migrations/0.0.2'));

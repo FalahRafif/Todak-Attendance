@@ -17,14 +17,14 @@
     <div class="ka-toolbar">
         <div>
             <h2 class="ka-page-title">{{ $title }}</h2>
-            <p class="ka-page-subtitle">Riwayat absensi bulan berjalan.</p>
+            <p class="ka-page-subtitle">{{ $range->label() }}</p>
         </div>
     </div>
     <div class="card custom-card ka-card mb-3">
         <div class="card-body">
-            <form class="row g-2 align-items-center">
-                <div class="col-6 col-md-4"><input type="month" name="month" value="{{ $month->format('Y-m') }}" class="form-control"></div>
-                <div class="col-6 col-md-4"><select name="status_id" class="form-control"><option value="">Semua Status</option>@foreach($statuses as $status)<option value="{{ $status->id }}" @selected((int) request('status_id') === $status->id)>{{ friendly_label($status->description) }}</option>@endforeach</select></div>
+            <form method="GET" class="row g-2 align-items-center">
+                <div class="col-12 col-md-6"><x-date-range-filter :range="$range" /></div>
+                <div class="col-12 col-md-4"><select name="status_id" class="form-control"><option value="">Semua Status</option>@foreach($statuses as $status)<option value="{{ $status->id }}" @selected((int) request('status_id') === $status->id)>{{ friendly_label($status->description) }}</option>@endforeach</select></div>
                 <div class="col-12 col-md-2"><button class="btn btn-primary w-100">Filter</button></div>
             </form>
         </div>
@@ -52,7 +52,7 @@
                 </div>
             </a>
         @empty
-            <div class="card custom-card ka-card"><div class="card-body text-center text-muted py-5">Belum ada riwayat pada bulan ini.</div></div>
+            <div class="card custom-card ka-card"><div class="card-body text-center text-muted py-5">Belum ada riwayat pada rentang ini.</div></div>
         @endforelse
     </div>
     <div class="mt-3">{{ $items->links() }}</div>
