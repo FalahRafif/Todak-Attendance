@@ -29,6 +29,11 @@
         </div>
         <a href="{{ route('employee.attendance') }}" class="btn btn-light">Kembali</a>
     </div>
+    @if(!empty($isCarryover) && $todayAttendance)
+    <div class="alert alert-warning mb-3" role="alert">
+        Absen pulang ini menutup absen masuk {{ $todayAttendance->attendance_date?->translatedFormat('d M Y') }} pukul {{ $todayAttendance->check_in_at?->format('H:i') }}, karena hari sudah berganti.
+    </div>
+    @endif
     <div class="card custom-card ka-card mb-3">
         <div class="card-body">
             <form method="POST" action="{{ $type === 'check_in' ? route('employee.attendance.check-in.store') : route('employee.attendance.check-out.store') }}" class="row g-3" id="attendance-form">

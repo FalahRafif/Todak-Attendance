@@ -27,22 +27,28 @@ use RuntimeException;
 
 class EmployeePortalService
 {
+    /**
+     * Batas jam sejak absen masuk agar absen pulang masih dapat menutup absen hari sebelumnya,
+     * mis. kerja event sampai lewat tengah malam.
+     */
+    private const CARRYOVER_MAX_HOURS = 24;
+
     public function dashboardData(): array
     {
         $employee = $this->employee();
         $leaveBalance = $this->annualLeaveBalance($employee);
 
-        return ['title' => 'Dashboard Karyawan', 'employee' => $employee, 'todayAttendance' => $this->todayAttendance(), 'monthlyAttendances' => $this->historyQuery()->whereBetween('attendance_date', [now()->startOfWeek(), now()->endOfWeek()])->limit(7)->get(), 'pendingLeaves' => LeaveRequest::query()->where('employee_id', $employee->id)->where('status_id', $this->approvalStatusId('pending'))->count(), 'pendingCorrections' => AttendanceCorrectionRequest::query()->where('employee_id', $employee->id)->where('status_id', $this->approvalStatusId('pending'))->count(), 'leaveBalance' => $leaveBalance];
+        return ['title' => 'Dashboard Karyawan', 'employee' => $employee, 'todayAttendance' => $this->todayAttendance(), 'carryoverAttendance' => $this->carryoverAttendance(), 'monthlyAttendances' => $this->historyQuery()->whereBetween('attendance_date', [now()->startOfWeek(), now()->endOfWeek()])->limit(7)->get(), 'pendingLeaves' => LeaveRequest::query()->where('employee_id', $employee->id)->where('status_id', $this->approvalStatusId('pending'))->count(), 'pendingCorrections' => AttendanceCorrectionRequest::query()->where('employee_id', $employee->id)->where('status_id', $this->approvalStatusId('pending'))->count(), 'leaveBalance' => $leaveBalance];
     }
 
     public function attendanceData(): array
     {
-        return ['title' => 'Absensi Hari Ini', 'employee' => $this->employee(), 'todayAttendance' => $this->todayAttendance()];
+        return ['title' => 'Absensi Hari Ini', 'employee' => $this->employee(), 'todayAttendance' => $this->todayAttendance(), 'carryoverAttendance' => $this->carryoverAttendance()];
     }
 
     public function attendanceFormData(string $type): array
     {
-        return ['title' => $type === 'check_in' ? 'Absen Masuk' : 'Absen Pulang', 'employee' => $this->employee(), 'todayAttendance' => $this->todayAttendance(), 'type' => $type, 'workModes' => Reference::query()->where('group_id', 'WORK_MODE')->where('description', '!=', 'office')->orderBy('description')->get()];
+        return ['title' => $type === 'check_in' ? 'Absen Masuk' : 'Absen Pulang', 'employee' => $this->employee(), 'todayAttendance' => $type === 'check_out' ? $this->openAttendance() : $this->todayAttendance(), 'isCarryover' => $type === 'check_out' && $this->carryoverAttendance() !== null, 'type' => $type, 'workModes' => Reference::query()->where('group_id', 'WORK_MODE')->where('description', '!=', 'office')->orderBy('description')->get()];
     }
 
     public function checkIn(array $payload, Request $request): void
@@ -70,9 +76,12 @@ class EmployeePortalService
 
     public function checkOut(array $payload, Request $request): void
     {
-        $employee = $this->employeeWithTodaySchedule();
+        $attendance = $this->openAttendance();
+        // Absen masuk hari sebelumnya yang belum ditutup (mis. event sampai lewat tengah malam):
+        // jadwal day off hari ini tidak boleh memblokir absen pulang untuk hari itu.
+        $carryover = $attendance?->attendance_date?->isSameDay(today()) === false;
+        $employee = $carryover ? $this->employee() : $this->employeeWithTodaySchedule();
         $this->ensureEmployeeCanAttend($employee);
-        $attendance = $this->todayAttendance();
         if ($attendance === null || $attendance->check_in_at === null) {
             throw new RuntimeException('Absen masuk belum tercatat.');
         }
@@ -83,14 +92,14 @@ class EmployeePortalService
             $payload = $this->demoPayload($employee, $payload);
         }
 
-        DB::transaction(function () use ($employee, $attendance, $payload, $request): void {
+        DB::transaction(function () use ($employee, $attendance, $carryover, $payload, $request): void {
             $distance = $this->distanceToWorkLocation($employee, (float) $payload['latitude'], (float) $payload['longitude']);
             $inside = $this->isInsideRadius($employee, $distance);
             $this->ensureOutsideRadiusContext($inside, $payload['work_mode_id'] ?? null, $payload['note'] ?? null);
             $attachmentId = $this->storeCameraPhoto($payload['photo_data'], 'check-out');
-            $attendance->update(['check_out_at' => now(), 'check_out_photo_attachment_id' => $attachmentId, 'check_out_latitude' => $payload['latitude'], 'check_out_longitude' => $payload['longitude'], 'check_out_distance_meter' => $distance, 'check_out_gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'check_out_is_inside_radius' => $inside, 'check_out_work_mode_id' => $payload['work_mode_id'] ?? null, 'check_out_note' => $payload['note'] ?? null, 'check_out_device_info' => $this->clientUserAgent($request), 'total_work_minutes' => max(0, $attendance->check_in_at->diffInMinutes(now(), false)), 'early_leave_minutes' => $this->earlyLeaveMinutes($employee, now()), 'is_need_approval' => $attendance->is_need_approval || ! $inside, 'updated_by' => auth()->id()]);
+            $attendance->update(['check_out_at' => now(), 'check_out_photo_attachment_id' => $attachmentId, 'check_out_latitude' => $payload['latitude'], 'check_out_longitude' => $payload['longitude'], 'check_out_distance_meter' => $distance, 'check_out_gps_accuracy_meter' => $payload['gps_accuracy_meter'] ?? null, 'check_out_is_inside_radius' => $inside, 'check_out_work_mode_id' => $payload['work_mode_id'] ?? null, 'check_out_note' => $payload['note'] ?? null, 'check_out_device_info' => $this->clientUserAgent($request), 'total_work_minutes' => max(0, $attendance->check_in_at->diffInMinutes(now(), false)), 'early_leave_minutes' => $this->earlyLeaveMinutes($employee, now(), $carryover ? $attendance : null), 'is_need_approval' => $attendance->is_need_approval || ! $inside, 'updated_by' => auth()->id()]);
             $this->logAttendance($attendance->refresh(), 'check_out', $payload, $attachmentId, $inside, $distance, $request);
-            app(ActivityLogService::class)->log('attendance', 'check_out', 'Employee check-out', null, ['attendance_id' => $attendance->id, 'inside_radius' => $inside, 'distance_meter' => $distance], auth()->id(), $request);
+            app(ActivityLogService::class)->log('attendance', 'check_out', 'Employee check-out', null, ['attendance_id' => $attendance->id, 'inside_radius' => $inside, 'distance_meter' => $distance, 'carryover' => $carryover], auth()->id(), $request);
         });
     }
 
@@ -363,6 +372,32 @@ class EmployeePortalService
         return Attendance::query()->with(['shift', 'workLocation', 'status'])->where('employee_id', $this->employee()->id)->whereDate('attendance_date', today())->first();
     }
 
+    /**
+     * Absen masuk hari sebelumnya yang belum diabsen pulang dan masih dalam batas CARRYOVER_MAX_HOURS.
+     * Hanya dipakai bila hari ini belum ada absen; absen hari ini selalu didahulukan.
+     */
+    private function carryoverAttendance(): ?Attendance
+    {
+        if ($this->todayAttendance() !== null) {
+            return null;
+        }
+
+        return Attendance::query()
+            ->with(['shift', 'workLocation', 'status'])
+            ->where('employee_id', $this->employee()->id)
+            ->whereDate('attendance_date', '<', today())
+            ->whereNotNull('check_in_at')
+            ->whereNull('check_out_at')
+            ->where('check_in_at', '>=', now()->subHours(self::CARRYOVER_MAX_HOURS))
+            ->latest('attendance_date')
+            ->first();
+    }
+
+    private function openAttendance(): ?Attendance
+    {
+        return $this->todayAttendance() ?? $this->carryoverAttendance();
+    }
+
     private function historyQuery()
     {
         return Attendance::query()->with(['shift', 'workLocation', 'status'])->where('employee_id', $this->employee()->id)->latest('attendance_date');
@@ -442,13 +477,16 @@ class EmployeePortalService
         return max(0, $start->diffInMinutes(now(), false));
     }
 
-    private function earlyLeaveMinutes(Employee $employee, Carbon $checkOutAt): int
+    private function earlyLeaveMinutes(Employee $employee, Carbon $checkOutAt, ?Attendance $carryover = null): int
     {
-        if ($employee->shift?->end_time === null) {
+        // Absen hari sebelumnya yang ditutup setelah pergantian hari memakai shift dan tanggal absen itu sendiri.
+        $shift = $carryover?->shift ?? $employee->shift;
+        if ($shift?->end_time === null) {
             return 0;
         }
-        $shiftEnd = Carbon::parse(today()->format('Y-m-d').' '.$employee->shift->end_time);
-        if ($employee->shift->is_overnight) {
+        $shiftDate = $carryover?->attendance_date ?? today();
+        $shiftEnd = Carbon::parse($shiftDate->format('Y-m-d').' '.$shift->end_time);
+        if ($shift->is_overnight) {
             $shiftEnd->addDay();
         }
 
