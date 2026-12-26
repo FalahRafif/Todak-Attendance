@@ -130,8 +130,8 @@ class FingerprintImportTest extends TestCase
         $this->assertSame(2, $metrics['late_days']);
         $this->assertEqualsWithDelta(66.67, $metrics['late_day_rate'], 0.001);    // 2 dari 3 hari kerja kantor dengan absen masuk (2, 3, 4 November)
         $this->assertEqualsWithDelta(17.5, $metrics['late_minutes_avg'], 0.001);  // (0 + 35) / 2
-        $this->assertSame(2, $metrics['incomplete_days']);
-        $this->assertSame(1, $metrics['offsite_days']);                            // dinas luar; WFH tanpa jam hanya dihitung hadir
+        $this->assertSame(3, $metrics['incomplete_days']);                         // termasuk 1 hari WFH tanpa jam
+        $this->assertSame(1, $metrics['offsite_days']);                            // dinas luar
     }
 
     public function test_wfh_rows_are_assessed_like_office_days_and_business_trips_are_not(): void

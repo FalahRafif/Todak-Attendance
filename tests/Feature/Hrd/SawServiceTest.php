@@ -125,6 +125,23 @@ class SawServiceTest extends TestCase
         $this->assertEqualsWithDelta(1.0, $row['v'], 1e-9);   // satu-satunya karyawan: r = 1 untuk semua kriteria
     }
 
+    public function test_wfh_without_times_is_incomplete_and_owes_the_whole_shift(): void
+    {
+        $ramadan = Shift::query()->create(['uuid' => (string) Str::uuid(), 'name' => 'Shift Ramadan', 'start_time' => '08:00:00', 'end_time' => '16:30:00', 'late_tolerance_minutes' => 30, 'is_overnight' => false, 'applicable_days' => 'weekday']);
+        $employee = $this->makeEmployee('E-001');
+
+        $this->attendance($employee, '2026-11-02', null, null, ['mode' => 'wfh']);                              // shift 9 jam: 540 menit
+        $this->attendance($employee, '2026-11-03', null, null, ['mode' => 'wfh', 'shift_id' => $ramadan->id]);  // shift 8,5 jam: 510 menit
+
+        $metrics = $this->metricsFor('2026-11-01', '2026-11-30')[$employee->id];
+
+        $this->assertSame(2, $metrics['present_days']);
+        $this->assertSame(2, $metrics['incomplete_days']);
+        $this->assertSame(1050, $metrics['work_debt_minutes']);
+        $this->assertSame(0, $metrics['work_minutes']);
+        $this->assertSame(0, $metrics['late_days']);
+    }
+
     public function test_months_without_any_attendance_data_and_future_days_are_not_assessed(): void
     {
         $employee = $this->makeEmployee('E-001', ['join_date' => '2025-01-01']);

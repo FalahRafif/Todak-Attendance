@@ -22,8 +22,8 @@ return new class extends Migration
         ['K1', 'Ketidakhadiran tanpa keterangan', 'Hari wajib tanpa absen dan tanpa cuti, sakit, izin, WFH, atau dinas luar (alpa). Hari wajib = hari terjadwal dikurangi cuti, sakit, dan izin.', 'absent_days', 'hari', 30, [5 => 0, 4 => 1, 3 => 2, 2 => 3, 1 => 4]],
         ['K2', 'Frekuensi terlambat', 'Persentase hari kerja (di kantor atau WFH) dengan absen masuk pada atau setelah jam masuk shift ditambah toleransi (shift 08.00 dengan toleransi 30 menit: pukul 08.30 atau lebih). Dinas luar tidak dinilai.', 'late_day_rate', '%', 25, [5 => 0, 4 => 10, 3 => 25, 2 => 50, 1 => 75]],
         ['K3', 'Lama terlambat', 'Rata-rata menit setelah batas toleransi pada hari terlambat; 0 bila tidak pernah terlambat.', 'late_minutes_avg', 'menit', 20, [5 => 0, 4 => 15, 3 => 30, 2 => 60, 1 => 120]],
-        ['K4', 'Hutang jam kerja', 'Jumlah kekurangan durasi kerja (absen pulang dikurangi absen masuk) terhadap panjang shift pada hari kerja (kantor atau WFH) yang absennya lengkap. Jam lebih tidak menutup hutang.', 'work_debt_hours', 'jam', 15, [5 => 0, 4 => 1, 3 => 4.5, 2 => 9, 1 => 18]],
-        ['K5', 'Absen tidak lengkap', 'Hari kerja (kantor atau WFH) yang hanya punya absen masuk atau hanya absen pulang.', 'incomplete_days', 'hari', 10, [5 => 0, 4 => 1, 3 => 2, 2 => 3, 1 => 4]],
+        ['K4', 'Hutang jam kerja', 'Jumlah kekurangan durasi kerja (absen pulang dikurangi absen masuk) terhadap panjang shift pada hari kerja (kantor atau WFH) yang absennya lengkap; hari WFH tanpa jam berhutang sepanjang shift. Jam lebih tidak menutup hutang.', 'work_debt_hours', 'jam', 15, [5 => 0, 4 => 1, 3 => 4.5, 2 => 9, 1 => 18]],
+        ['K5', 'Absen tidak lengkap', 'Hari kerja (kantor atau WFH) yang hanya punya absen masuk atau hanya absen pulang, serta hari WFH tanpa keduanya.', 'incomplete_days', 'hari', 10, [5 => 0, 4 => 1, 3 => 2, 2 => 3, 1 => 4]],
     ];
 
     public function up(): void

@@ -109,7 +109,7 @@
                             <tr><td>Cuti, Cuti Bersama</td><td>Cuti, dihitung sebagai cuti tahunan terpakai</td></tr>
                             <tr><td>Sakit</td><td>Sakit</td></tr>
                             <tr><td>Izin</td><td>Izin</td></tr>
-                            <tr><td>WFH</td><td>Kerja dari rumah, dinilai seperti hari kantor</td></tr>
+                            <tr><td>WFH</td><td>Kerja dari rumah, dinilai seperti hari kantor; tanpa jam masuk dan pulang: absen tidak lengkap dan berhutang jam sehari</td></tr>
                             <tr><td>Dinas Luar</td><td>Dinas luar, jam tidak dinilai</td></tr>
                             <tr><td>- (ada scan)</td><td>Hadir di kantor</td></tr>
                             <tr><td>- (tanpa scan)</td><td>Tidak dicatat (alpa)</td></tr>
