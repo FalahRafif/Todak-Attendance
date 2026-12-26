@@ -1,6 +1,6 @@
 <footer class="footer mt-auto py-3 bg-white text-center">
             <div class="container">
-                <span>&copy; <span id="year">{{ date('Y') }}</span> Todak Attendance. Crafted with ❤️ by mahasiswa Bina Sarana Informatika. Seluruh hak dilindungi.</span>
+                <span>&copy; <span id="year">{{ date('Y') }}</span> {{ \App\Support\Branding::name() }}. Crafted with ❤️ by mahasiswa Bina Sarana Informatika. Seluruh hak dilindungi.</span>
             </div>
         </footer>
 

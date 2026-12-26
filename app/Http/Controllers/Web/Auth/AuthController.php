@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AuthService;
+use App\Support\Branding;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
@@ -33,6 +34,6 @@ class AuthController extends Controller
             $this->authService->logout();
         }
 
-        return view('pages.auth.login', ['title' => 'Login - Todak Attendance Admin']);
+        return view('pages.auth.login', ['title' => 'Login - '.Branding::name().' Admin']);
     }
 }
