@@ -8,6 +8,7 @@
 
 	@include('layouts.admin.assets')
 	@stack('styles')
+	@include('layouts.admin.dark-mode')
 	<style>
 		@media (min-width: 992px) {
 			.app-content {
@@ -25,6 +26,7 @@
 
 		<div class="main-content app-content">
 			<div class="main-container container-fluid">
+				@include('layouts.admin.demo-banner')
 				@yield('content')
 			</div>
 		</div>

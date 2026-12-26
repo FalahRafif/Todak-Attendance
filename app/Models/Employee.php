@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HasManualSoftDeletes;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -52,6 +53,29 @@ class Employee extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Karyawan yang bukan akun demo. Dipakai untuk penilaian SAW, ringkasan, dan saldo cuti. */
+    public function scopeNonDemo(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('user', fn (Builder $user) => $user->where('is_demo', true));
+    }
+
+    /** Hanya karyawan demo. */
+    public function scopeDemoOnly(Builder $query): Builder
+    {
+        return $query->whereHas('user', fn (Builder $user) => $user->where('is_demo', true));
+    }
+
+    /**
+     * Karyawan yang boleh dilihat penonton: akun demo melihat semuanya (termasuk karyawan demo lain),
+     * akun biasa tidak melihat karyawan demo.
+     */
+    public function scopeVisibleToViewer(Builder $query, ?User $viewer = null): Builder
+    {
+        $viewer ??= auth()->user();
+
+        return $viewer instanceof User && $viewer->isDemo() ? $query : $this->scopeNonDemo($query);
     }
 
     public function employeeType(): BelongsTo

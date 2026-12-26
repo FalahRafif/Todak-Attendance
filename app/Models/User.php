@@ -29,6 +29,7 @@ use Illuminate\Notifications\Notifiable;
     'deleted_at',
     'deleted_by',
     'delete_status',
+    'is_demo',
 ])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -48,7 +49,14 @@ class User extends Authenticatable
             'password' => 'hashed',
             'deleted_at' => 'datetime',
             'delete_status' => 'boolean',
+            'is_demo' => 'boolean',
         ];
+    }
+
+    /** Akun demo publik (dibatasi, datanya dikecualikan dari analisis, dibersihkan berkala). */
+    public function isDemo(): bool
+    {
+        return (bool) $this->is_demo;
     }
 
     public function role(): BelongsTo

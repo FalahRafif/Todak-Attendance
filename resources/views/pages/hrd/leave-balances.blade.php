@@ -7,12 +7,12 @@
     <div class="ka-hrd-toolbar">
         <div>
             <h2 class="ka-page-title">{{ $title }}</h2>
-            <p class="ka-page-subtitle">Pantau dan atur saldo cuti karyawan tahun {{ $year }}.</p>
+            <p class="ka-page-subtitle">Saldo tahun {{ $year }} dihitung dari cuti yang tercatat di absensi, termasuk hasil impor fingerprint. Kuota dapat diubah manual.</p>
         </div>
         <form method="POST" action="{{ route('hrd.leave-balances.generate') }}">
             @csrf
             <input type="hidden" name="year" value="{{ $year }}">
-            <button type="submit" class="btn btn-success">Generate Saldo {{ $year }}</button>
+            <button type="submit" class="btn btn-success">Hitung Ulang Saldo {{ $year }}</button>
         </form>
     </div>
     <div class="card custom-card ka-card mb-3">
@@ -43,7 +43,7 @@
                         <div class="d-flex gap-2 mt-2"><span class="text-muted small">Terpakai {{ $item->used_quota }}</span><button type="button" class="btn btn-sm btn-outline-primary ms-auto" data-bs-toggle="modal" data-bs-target="#adjustModal{{ $item->id }}">Adjust Kuota</button></div>
                     </div>
                 @empty
-                    <div class="text-center text-muted py-4">Belum ada saldo cuti untuk tahun {{ $year }}. Klik "Generate Saldo" untuk membuat otomatis.</div>
+                    <div class="text-center text-muted py-4">Belum ada saldo cuti untuk tahun {{ $year }}. Klik "Hitung Ulang Saldo" untuk membuat dan menghitung saldo otomatis.</div>
                 @endforelse
             </div>
             <div class="table-responsive ka-hrd-table">

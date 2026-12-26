@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="{{ asset('assets/etherno/public/icon_trans_2.png') }}" type="image/png">
-    <title>@yield('title', 'Login — Todak Attendace')</title>
+    <link rel="icon" href="{{ \App\Support\Branding::favicon() }}" type="image/png">
+    <title>@yield('title', 'Login — '.\App\Support\Branding::name())</title>
     <style>
         :root {
             --primary: #0f4c81;

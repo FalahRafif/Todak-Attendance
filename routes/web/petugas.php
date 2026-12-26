@@ -2,20 +2,20 @@
 
 use App\Http\Controllers\Web\Hrd\ActivityCalendarController;
 use App\Http\Controllers\Web\Hrd\AttendanceCorrectionController;
+use App\Http\Controllers\Web\Hrd\AttendanceImportController;
 use App\Http\Controllers\Web\Hrd\Attendances\AttendanceApprovalController;
+use App\Http\Controllers\Web\Hrd\Attendances\AttendanceFilterRedirectController;
 use App\Http\Controllers\Web\Hrd\Attendances\AttendanceIndexController;
 use App\Http\Controllers\Web\Hrd\Attendances\AttendanceMapController;
 use App\Http\Controllers\Web\Hrd\Attendances\AttendanceShowController;
-use App\Http\Controllers\Web\Hrd\Attendances\IncompleteAttendanceController;
-use App\Http\Controllers\Web\Hrd\Attendances\LateAttendanceController;
-use App\Http\Controllers\Web\Hrd\Attendances\NotCheckedInController;
-use App\Http\Controllers\Web\Hrd\Attendances\OutsideRadiusAttendanceController;
 use App\Http\Controllers\Web\Hrd\DashboardController;
 use App\Http\Controllers\Web\Hrd\EmployeeScheduleController;
 use App\Http\Controllers\Web\Hrd\LeaveBalanceController;
 use App\Http\Controllers\Web\Hrd\LeaveRequestController;
 use App\Http\Controllers\Web\Hrd\Reports\DailyAttendanceReportController;
 use App\Http\Controllers\Web\Hrd\Reports\MonthlyAttendanceReportController;
+use App\Http\Controllers\Web\Hrd\Saw\SawCriteriaController;
+use App\Http\Controllers\Web\Hrd\Saw\SawRankingController;
 use App\Http\Controllers\Web\Profile\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,10 +25,11 @@ Route::prefix('hrd')->name('hrd.')->middleware(['auth', 'role:HRD'])->group(func
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::get('/attendances', AttendanceIndexController::class)->name('attendances');
-    Route::get('/attendances/not-checked-in', NotCheckedInController::class)->name('attendances.not-checked-in');
-    Route::get('/attendances/incomplete', IncompleteAttendanceController::class)->name('attendances.incomplete');
-    Route::get('/attendances/late', LateAttendanceController::class)->name('attendances.late');
-    Route::get('/attendances/outside-radius', OutsideRadiusAttendanceController::class)->name('attendances.outside-radius');
+    // alamat lama menu Monitoring Absensi; kini saringan pada Absensi Harian
+    Route::get('/attendances/not-checked-in', [AttendanceFilterRedirectController::class, 'notCheckedIn'])->name('attendances.not-checked-in');
+    Route::get('/attendances/incomplete', [AttendanceFilterRedirectController::class, 'incomplete'])->name('attendances.incomplete');
+    Route::get('/attendances/late', [AttendanceFilterRedirectController::class, 'late'])->name('attendances.late');
+    Route::get('/attendances/outside-radius', [AttendanceFilterRedirectController::class, 'outsideRadius'])->name('attendances.outside-radius');
     Route::get('/attendances/map', AttendanceMapController::class)->name('attendances.map');
     Route::get('/activity-calendar', ActivityCalendarController::class)->name('activity-calendar');
     Route::get('/attendances/{id}', AttendanceShowController::class)->name('attendances.show');
@@ -42,12 +43,19 @@ Route::prefix('hrd')->name('hrd.')->middleware(['auth', 'role:HRD'])->group(func
     Route::post('/attendance-corrections/{id}/approve', [AttendanceCorrectionController::class, 'approve'])->name('attendance-corrections.approve');
     Route::post('/attendance-corrections/{id}/reject', [AttendanceCorrectionController::class, 'reject'])->name('attendance-corrections.reject');
     Route::get('/employee-schedules', [EmployeeScheduleController::class, 'index'])->name('employee-schedules');
-    Route::post('/employee-schedules', [EmployeeScheduleController::class, 'store'])->name('employee-schedules.store');
-    Route::delete('/employee-schedules/{id}', [EmployeeScheduleController::class, 'destroy'])->name('employee-schedules.destroy');
+    Route::post('/employee-schedules', [EmployeeScheduleController::class, 'store'])->middleware('block.demo')->name('employee-schedules.store');
+    Route::delete('/employee-schedules/{id}', [EmployeeScheduleController::class, 'destroy'])->middleware('block.demo')->name('employee-schedules.destroy');
     Route::get('/leave-balances', [LeaveBalanceController::class, 'index'])->name('leave-balances');
-    Route::post('/leave-balances/{id}/adjust', [LeaveBalanceController::class, 'adjust'])->name('leave-balances.adjust');
-    Route::post('/leave-balances/generate', [LeaveBalanceController::class, 'generate'])->name('leave-balances.generate');
+    Route::post('/leave-balances/{id}/adjust', [LeaveBalanceController::class, 'adjust'])->middleware('block.demo')->name('leave-balances.adjust');
+    Route::post('/leave-balances/generate', [LeaveBalanceController::class, 'generate'])->middleware('block.demo')->name('leave-balances.generate');
     Route::get('/reports/daily-attendance', DailyAttendanceReportController::class)->name('reports.daily-attendance');
     Route::get('/reports/monthly-attendance', [MonthlyAttendanceReportController::class, 'index'])->name('reports.monthly-attendance');
     Route::post('/reports/monthly-attendance/generate', [MonthlyAttendanceReportController::class, 'generate'])->name('reports.monthly-attendance.generate');
+    Route::get('/saw/ranking', [SawRankingController::class, 'index'])->name('saw.ranking');
+    Route::post('/saw/ranking/generate', [SawRankingController::class, 'generate'])->name('saw.ranking.generate');
+    Route::get('/saw/ranking/export', [SawRankingController::class, 'export'])->name('saw.ranking.export');
+    Route::get('/saw/criteria', [SawCriteriaController::class, 'index'])->name('saw.criteria');
+    Route::put('/saw/criteria', [SawCriteriaController::class, 'update'])->middleware('block.demo')->name('saw.criteria.update');
+    Route::get('/attendance-imports', [AttendanceImportController::class, 'index'])->middleware('block.demo')->name('attendance-imports');
+    Route::post('/attendance-imports', [AttendanceImportController::class, 'store'])->middleware('block.demo')->name('attendance-imports.store');
 });

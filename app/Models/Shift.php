@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use App\Models\Concerns\HasManualSoftDeletes;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -47,6 +48,17 @@ class Shift extends Model
             'deleted_at' => 'datetime',
             'delete_status' => 'boolean',
         ];
+    }
+
+    /** Apakah shift ini berlaku pada tanggal tersebut (bawaan: Senin-Jumat). */
+    public function appliesOn(CarbonInterface $date): bool
+    {
+        return match ($this->applicable_days ?: 'weekday') {
+            'all' => true,
+            'weekend' => $date->isWeekend(),
+            'custom' => in_array(strtolower($date->englishDayOfWeek), (array) ($this->custom_days ?? []), true),
+            default => $date->isWeekday(),
+        };
     }
 
     public function employees(): HasMany

@@ -15,28 +15,34 @@ class PanelRouteHelperTest extends TestCase
 
     protected function setUp(): void
     {
-        if (!extension_loaded('pdo_sqlite')) {
-            $this->markTestSkipped('pdo_sqlite extension is required for database feature tests.');
+        // Migrasi lama memakai fitur khusus MySQL; RefreshDatabase menghapus semua tabel, jadi jalankan HANYA pada
+        // database uji terpisah, mis. DB_CONNECTION=mysql DB_DATABASE=nama_database_uji php artisan test
+        if (in_array(getenv('DB_CONNECTION'), [false, '', 'sqlite'], true)) {
+            $this->markTestSkipped('Butuh MySQL pada database uji terpisah.');
         }
 
         parent::setUp();
     }
 
-    public function test_panel_route_switches_admin_prefix_to_petugas_prefix_based_on_session_role(): void
+    public function test_panel_route_switches_admin_prefix_to_the_prefix_of_the_session_role(): void
     {
-        $petugasRole = Role::query()->create([
+        $hrdRole = Role::query()->create([
             'uuid' => (string) Str::uuid(),
-            'name' => RoleName::Petugas->value,
+            'name' => RoleName::Hrd->value,
         ]);
 
         $user = User::factory()->create([
-            'role_id' => $petugasRole->id,
+            'role_id' => $hrdRole->id,
         ]);
 
         $this->actingAs($user);
-        session(['auth.role' => 'petugas']);
+        session(['auth.role' => 'hrd']);
+        $this->assertSame(route('hrd.dashboard'), panel_route('admin.dashboard'));
 
-        $this->assertSame(route('petugas.dashboard'), panel_route('admin.dashboard'));
-        $this->assertSame(route('petugas.bookings.list'), panel_route('admin.bookings.list'));
+        session(['auth.role' => 'employee']);
+        $this->assertSame(route('employee.dashboard'), panel_route('admin.dashboard'));
+
+        session(['auth.role' => 'admin']);
+        $this->assertSame(route('admin.dashboard'), panel_route('admin.dashboard'));
     }
 }

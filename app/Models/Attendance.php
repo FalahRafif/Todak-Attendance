@@ -55,6 +55,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'approved_by',
     'approved_at',
     'approval_note',
+    'source',
     'created_at',
     'created_by',
     'updated_at',

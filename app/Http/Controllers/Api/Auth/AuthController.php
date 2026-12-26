@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Services\AuthService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -15,9 +17,23 @@ class AuthController extends Controller
     {
     }
 
+    /** Batas percobaan masuk yang gagal per email dan alamat IP, dalam satu jendela waktu. */
+    private const MAX_FAILED_ATTEMPTS = 5;
+
+    private const DECAY_SECONDS = 60;
+
     public function login(LoginRequest $request): RedirectResponse
     {
+        $throttleKey = Str::lower($request->email()).'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_FAILED_ATTEMPTS)) {
+            return back()
+                ->withErrors(['email' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($throttleKey).' detik.'])
+                ->withInput($request->only('email'));
+        }
+
         if ($this->authService->attempt($request->email(), $request->password(), $request->remember())) {
+            RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
             $user = $request->user()?->loadMissing('role');
 
@@ -35,6 +51,8 @@ class AuthController extends Controller
 
             return redirect()->route($dashboardRoute);
         }
+
+        RateLimiter::hit($throttleKey, self::DECAY_SECONDS);
 
         return back()
             ->withErrors(['email' => 'Email atau password salah.'])

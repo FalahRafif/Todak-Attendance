@@ -6,6 +6,8 @@
     .ka-calendar-shell { max-width: 1100px; margin: 0 auto; }
     .ka-calendar-card { border-radius: 22px; overflow: hidden; }
     #attendance-calendar { min-height: 650px; }
+    /* daftar setahun panjang: digulir di dalam kalender, bukan memanjangkan halaman */
+    #attendance-calendar .fc-listYear-view .fc-scroller { max-height: 640px; overflow-y: auto !important; }
     .fc .fc-toolbar-title { font-size: 1.25rem; font-weight: 800; color: #0f172a; }
     .fc .fc-button-primary { background: #0f4c81; border-color: #0f4c81; }
     .fc .fc-daygrid-event { border-radius: 999px; padding: .12rem .45rem; font-size: .75rem; }
@@ -13,6 +15,10 @@
     .ka-calendar-legend span { display: inline-flex; align-items: center; gap: .45rem; color: #64748b; font-size: .85rem; }
     .ka-calendar-dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
     .ka-event-panel { border: 1px solid #e5edf7; border-radius: 18px; padding: 1rem; background: #f8fbff; }
+    .ka-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; }
+    .ka-summary div { border: 1px solid #e5edf7; border-radius: 16px; padding: .7rem .9rem; background: #fff; }
+    .ka-summary strong { display: block; font-size: 1.35rem; line-height: 1.2; }
+    [data-theme-mode="dark"] .ka-summary div { background: transparent; border-color: rgba(255,255,255,.1); }
     @media (max-width: 576px) {
         #attendance-calendar { min-height: 560px; }
         .fc .fc-toolbar { flex-direction: column; gap: .75rem; align-items: stretch; }
@@ -29,11 +35,30 @@
     <div class="ka-toolbar">
         <div>
             <h2 class="ka-page-title">{{ $title }}</h2>
-            <p class="ka-page-subtitle">Lihat absensi bulan ini, minggu ini, dan bulan sebelumnya.</p>
+            <p class="ka-page-subtitle">{{ $range->label() }} · bawaan tahun ini, paling panjang satu tahun.</p>
         </div>
         <a href="{{ route('employee.attendance.history') }}" class="btn btn-light">Daftar Riwayat</a>
     </div>
-    <div class="card custom-card ka-card mb-3"><div class="card-body"><form class="row g-2 align-items-end"><div class="col-6 col-md-4"><label class="form-label">Tanggal Mulai</label><input type="date" name="start_date" value="{{ $startDate->format('Y-m-d') }}" class="form-control"></div><div class="col-6 col-md-4"><label class="form-label">Tanggal Selesai</label><input type="date" name="end_date" value="{{ $endDate->format('Y-m-d') }}" class="form-control"></div><div class="col-12 col-md-4"><button class="btn btn-primary w-100">Filter Max 3 Bulan</button></div><div class="col-12"><div class="text-muted small">Default bulan ini. Filter otomatis dibatasi maksimal 3 bulan agar halaman tetap ringan.</div></div></form></div></div>
+    <div class="card custom-card ka-card mb-3">
+        <div class="card-body">
+            <form method="GET"><div class="row g-2"><div class="col-12 col-md-7 col-lg-6"><x-date-range-filter :range="$range" /></div></div></form>
+        </div>
+    </div>
+    @php
+        // satu warna per tanggal; urutan kejadian: absensi, libur, lalu cuti/izin/sakit
+        $days = [];
+        foreach ($events as $event) {
+            $days[substr((string) $event['start'], 0, 10)] ??= $event;
+        }
+        $categories = ['#10b981' => 'Hadir tepat waktu', '#ef4444' => 'Terlambat', '#6366f1' => 'Belum absen pulang',
+            '#f59e0b' => 'Luar radius / dicek', '#8b5cf6' => 'Cuti / izin / sakit', '#dc2626' => 'Hari libur'];
+        $totals = array_count_values(array_column($days, 'backgroundColor'));
+    @endphp
+    <div class="ka-summary mb-3">
+        @foreach($categories as $color => $label)
+            <div><span class="d-inline-flex align-items-center gap-2 small text-muted"><i class="ka-calendar-dot" style="background:{{ $color }}"></i>{{ $label }}</span><strong>{{ $totals[$color] ?? 0 }}</strong><span class="small text-muted">hari</span></div>
+        @endforeach
+    </div>
     <div class="ka-calendar-legend">
         <span><i class="ka-calendar-dot" style="background:#10b981"></i>Normal</span>
         <span><i class="ka-calendar-dot" style="background:#ef4444"></i>Telat melewati toleransi</span>
@@ -73,20 +98,29 @@
         var time = document.getElementById('event-time');
         var extra = document.getElementById('event-extra');
         var detail = document.getElementById('event-detail');
+        var rangeStart = '{{ $startDate->format('Y-m-d') }}';
+        var rangeEnd = '{{ $endDate->copy()->addDay()->format('Y-m-d') }}'; // batas akhir FullCalendar bersifat eksklusif
+        var today = '{{ now()->format('Y-m-d') }}';
+        var multiMonth = rangeStart.slice(0, 7) !== '{{ $endDate->format('Y-m') }}';
         var calendar = new FullCalendar.Calendar(calendarElement, {
             locale: 'id',
-            initialView: window.innerWidth < 576 ? 'listWeek' : 'dayGridMonth',
+            initialDate: today >= rangeStart && today < rangeEnd ? today : rangeStart,
+            validRange: { start: rangeStart, end: rangeEnd },
+            initialView: multiMonth ? 'listYear' : (window.innerWidth < 576 ? 'listWeek' : 'dayGridMonth'),
             height: 'auto',
             headerToolbar: {
                 left: 'prev,next today',
                 center: 'title',
-                right: 'dayGridMonth,timeGridWeek,listWeek'
+                right: 'dayGridMonth,timeGridWeek,listWeek,listYear'
             },
             buttonText: {
                 today: 'Hari ini',
-                month: 'Bulan',
-                week: 'Minggu',
-                list: 'Daftar'
+                month: 'Bulan'
+            },
+            views: {
+                timeGridWeek: { buttonText: 'Minggu' },
+                listWeek: { buttonText: 'Daftar' },
+                listYear: { buttonText: 'Setahun' }
             },
             displayEventTime: true,
             displayEventEnd: true,

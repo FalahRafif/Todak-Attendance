@@ -11,21 +11,27 @@
 <aside class="app-sidebar sticky" id="sidebar">
     <div class="main-sidebar-header">
         <a href="{{ route($dashboardRoute) }}" class="header-logo">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="desktop-logo">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="toggle-logo">
-            <img src="{{ asset('assets/etherno/public/icon_trans_white_1.png') }}" alt="logo" class="desktop-dark">
-            <img src="{{ asset('assets/etherno/public/icon_trans_white_1.png') }}" alt="logo" class="toggle-dark">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="desktop-white">
-            <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="toggle-white">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="desktop-logo">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="toggle-logo">
+            <img src="{{ \App\Support\Branding::logoWhite() }}" alt="logo" class="desktop-dark">
+            <img src="{{ \App\Support\Branding::logoWhite() }}" alt="logo" class="toggle-dark">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="desktop-white">
+            <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="toggle-white">
         </a>
     </div>
 
     <div class="main-sidebar" id="sidebar-scroll">
+        {{-- Penampung untuk skrip tema (defaultmenu.min.js mencari .slide-left dan .slide-right); tidak dipakai pada menu vertikal --}}
+        <div class="slide-left" id="slide-left" style="display:none !important"></div>
         <nav class="main-menu-container nav nav-pills flex-column sub-open">
             <ul class="main-menu">
                 @foreach ($sections as $section)
                     @php
-                        $visibleItems = collect($section['items'] ?? [])->filter(function (array $item) use ($roleName): bool {
+                        $visibleItems = collect($section['items'] ?? [])->filter(function (array $item) use ($roleName, $user): bool {
+                            if (($item['hidden_for_demo'] ?? false) && $user?->isDemo()) {
+                                return false;
+                            }
+
                             $allowedRoles = $item['roles'] ?? [];
 
                             if ($roleName === null || empty($allowedRoles)) {
@@ -72,5 +78,6 @@
                 @endforeach
             </ul>
         </nav>
+        <div class="slide-right" id="slide-right" style="display:none !important"></div>
     </div>
 </aside>

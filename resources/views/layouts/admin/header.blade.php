@@ -46,12 +46,12 @@
                     <div class="header-element">
                         <div class="horizontal-logo">
                             <a href="{{ $dashboardUrl }}" class="header-logo">
-                                <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="desktop-logo">
-                                <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="toggle-logo">
-                                <img src="{{ asset('assets/etherno/public/icon_trans_white_1.png') }}" alt="logo" class="desktop-dark">
-                                <img src="{{ asset('assets/etherno/public/icon_trans_white_1.png') }}" alt="logo" class="toggle-dark">
-                                <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="desktop-white">
-                                <img src="{{ asset('assets/etherno/public/icon_trans_2.png') }}" alt="logo" class="toggle-white">
+                                <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="desktop-logo">
+                                <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="toggle-logo">
+                                <img src="{{ \App\Support\Branding::logoWhite() }}" alt="logo" class="desktop-dark">
+                                <img src="{{ \App\Support\Branding::logoWhite() }}" alt="logo" class="toggle-dark">
+                                <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="desktop-white">
+                                <img src="{{ \App\Support\Branding::logo() }}" alt="logo" class="toggle-white">
                             </a>
                         </div>
                     </div>
@@ -587,7 +587,8 @@
                                         alt="img"
                                         width="32"
                                         height="32"
-                                        class="rounded-circle"
+                                        class="rounded-circle flex-shrink-0"
+                                        style="width:32px;height:32px;min-width:32px;padding:0;object-fit:cover"
                                         onerror="this.onerror=null;this.src='{{ asset('assets/images/faces/2.jpg') }}';">
                                 </div>
                                 <div class="d-xl-block d-none">

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Hrd;
 
 use App\Http\Controllers\Controller;
 use App\Services\Hrd\HrdService;
+use App\Services\Hrd\LeaveBalanceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -28,11 +29,11 @@ class LeaveBalanceController extends Controller
         return back()->with('success', 'Saldo cuti berhasil diperbarui.');
     }
 
-    public function generate(Request $request, HrdService $hrdService): RedirectResponse
+    public function generate(Request $request, LeaveBalanceService $leaveBalances): RedirectResponse
     {
         $year = (int) $request->input('year', now()->year);
-        $count = $hrdService->generateMissingLeaveBalances($year);
+        $result = $leaveBalances->sync($year);
 
-        return back()->with('success', "Berhasil membuat saldo cuti untuk {$count} karyawan tahun {$year}.");
+        return back()->with('success', "Saldo cuti {$year} dihitung ulang untuk {$result['employees']} karyawan ({$result['created']} dibuat, {$result['updated']} diperbarui). Cuti terpakai: {$result['used_days']} hari.");
     }
 }

@@ -187,6 +187,14 @@ class EmployeeService
 
     private function employeePayload(array $payload): array
     {
+        $defaults = app(\App\Services\Hrd\MasterDataDefaultsService::class);
+        if (blank($payload['department_id'] ?? null)) {
+            $payload['department_id'] = $defaults->departmentId();
+        }
+        if (blank($payload['position_id'] ?? null)) {
+            $payload['position_id'] = $defaults->positionId();
+        }
+
         return collect($payload)->only(['employee_number', 'full_name', 'phone', 'gender', 'employee_type_id', 'department_id', 'position_id', 'work_location_id', 'shift_id', 'join_date', 'end_date', 'is_active'])->all();
     }
 
