@@ -277,16 +277,20 @@
         .login-page {
             display: grid;
             grid-template-columns: minmax(0, 1.05fr) minmax(420px, .95fr);
-            background:
-                radial-gradient(circle at 20% 20%, rgba(29, 155, 240, .22), transparent 28%),
-                linear-gradient(135deg, #071827 0%, #0b2742 48%, #f8fbff 48.1%, #ffffff 100%);
+            background: linear-gradient(135deg, #f8fbff 0%, #ffffff 100%);
         }
 
+        /* Latar gelap menempel pada kolom ini, bukan pada halaman, supaya teks putih tidak pernah
+           jatuh di area terang. Ruang kanan dibuat lebih lebar daripada kemiringan tepinya. */
         .brand-panel {
+            --miring: clamp(48px, 7vw, 130px);
             display: flex;
             align-items: center;
-            padding: 72px;
-            background: transparent;
+            padding: 56px calc(var(--miring) + 16px) 56px clamp(32px, 5vw, 72px);
+            background:
+                radial-gradient(circle at 25% 20%, rgba(29, 155, 240, .22), transparent 36%),
+                linear-gradient(145deg, #071827 0%, #0b2742 100%);
+            clip-path: polygon(0 0, 100% 0, calc(100% - var(--miring)) 100%, 0 100%);
         }
 
         .brand-content {
