@@ -15,10 +15,12 @@ final class DateRange
 
     public const YEAR = 'year';
 
+    public const DAY = 'day';
+
     public function __construct(public readonly ?Carbon $start, public readonly ?Carbon $end) {}
 
     /**
-     * @param  string|null  $default  MONTH, YEAR, atau null (semua tanggal) bila halaman dibuka tanpa filter.
+     * @param  string|null  $default  MONTH, YEAR, DAY, atau null (semua tanggal) bila halaman dibuka tanpa filter.
      */
     public static function fromRequest(Request $request, ?string $default = null): self
     {
@@ -40,6 +42,7 @@ final class DateRange
             return match ($default) {
                 self::MONTH => new self(now()->startOfMonth(), now()->endOfMonth()),
                 self::YEAR => new self(now()->startOfYear(), now()->endOfYear()),
+                self::DAY => new self(now()->startOfDay(), now()->endOfDay()),
                 default => new self(null, null),
             };
         }

@@ -624,14 +624,7 @@ class SawService
             return false;
         }
 
-        $applicable = $employee->shift?->applicable_days ?: 'weekday';
-
-        return match ($applicable) {
-            'all' => true,
-            'weekend' => $date->isWeekend(),
-            'custom' => in_array(strtolower($date->englishDayOfWeek), (array) ($employee->shift?->custom_days ?? []), true),
-            default => $date->isWeekday(),
-        };
+        return $employee->shift?->appliesOn($date) ?? $date->isWeekday();
     }
 
     /**

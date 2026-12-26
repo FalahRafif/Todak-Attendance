@@ -4,14 +4,15 @@
 @section('content')
 @include('pages.admin.modules.partials.flash')
 <div class="ka-hrd-shell">
-    <div class="ka-hrd-toolbar"><div><h2 class="ka-page-title">{{ $title }}</h2><p class="ka-page-subtitle">Pantau absensi, pengajuan, dan koreksi hari ini.</p></div></div>
+    <div class="ka-hrd-toolbar"><div><h2 class="ka-page-title">{{ $title }}</h2><p class="ka-page-subtitle">Pantau absensi pada {{ $range->label() }}. Pengajuan dan koreksi yang menunggu tidak ikut periode.</p></div></div>
+    <div class="card custom-card ka-card mb-3"><div class="card-body"><form method="GET"><div class="row g-2"><div class="col-12 col-md-7 col-lg-5"><x-date-range-filter :range="$range" /></div></div></form></div></div>
     <div class="row g-3 mb-4">
-        @foreach([['Karyawan',$totalEmployees],['Absen Hari Ini',$todayAttendances],['Terlambat',$lateAttendances],['Luar Radius',$outsideRadiusAttendances],['Izin/Cuti Menunggu',$pendingLeaves],['Koreksi Menunggu',$pendingCorrections]] as $stat)
+        @foreach([['Karyawan',$totalEmployees],['Catatan Absen',$attendanceCount],['Terlambat',$lateAttendances],['Luar Radius',$outsideRadiusAttendances],['Izin/Cuti Menunggu',$pendingLeaves],['Koreksi Menunggu',$pendingCorrections]] as $stat)
             <div class="col-6 col-lg-2"><div class="card ka-hrd-stat"><div class="card-body"><span>{{ $stat[0] }}</span><h3>{{ $stat[1] }}</h3></div></div></div>
         @endforeach
     </div>
     <div class="card custom-card ka-card">
-        <div class="ka-card-header"><h5 class="mb-0">Absensi Hari Ini</h5><a href="{{ route('hrd.attendances') }}" class="btn btn-sm btn-primary">Lihat Semua</a></div>
+        <div class="ka-card-header"><h5 class="mb-0">Absensi Terbaru <span class="ka-hrd-meta">({{ $range->label() }})</span></h5><a href="{{ route('hrd.attendances', ['date' => $range->end->format('Y-m-d')]) }}" class="btn btn-sm btn-primary">Lihat Semua</a></div>
         <div class="card-body">
             <div class="ka-hrd-card-list">
                 @forelse($recentAttendances as $item)

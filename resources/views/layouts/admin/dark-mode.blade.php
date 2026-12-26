@@ -48,6 +48,12 @@
     [data-theme-mode="dark"] .ka-table thead th { background-color: rgba(255, 255, 255, .05); color: var(--ka-muted); border-color: var(--ka-line); }
     [data-theme-mode="dark"] .ka-table tbody td { color: var(--ka-text); border-color: var(--ka-line); }
 
+    /* halaman HRD */
+    [data-theme-mode="dark"] :is(.ka-hrd-item, .ka-hrd-stat, .ka-detail-box) { background: var(--ka-surface); border-color: var(--ka-line); color: var(--ka-text); box-shadow: none; }
+    [data-theme-mode="dark"] .ka-hrd-item-title { color: var(--ka-text); }
+    [data-theme-mode="dark"] :is(.ka-hrd-meta, .ka-hrd-stat span, .ka-detail-box b, .ka-activity-legend span, .ka-calendar-legend span) { color: var(--ka-muted); }
+    [data-theme-mode="dark"] .ka-hrd-pill { background: rgba(96, 165, 250, .18); color: #bfdbfe; }
+
     /* biru tua aplikasi (dipaksa !important) tidak terbaca di latar gelap */
     [data-theme-mode="dark"] .text-primary { color: #93c5fd !important; }
     [data-theme-mode="dark"] .bg-primary-transparent { background-color: rgba(96, 165, 250, .18) !important; }

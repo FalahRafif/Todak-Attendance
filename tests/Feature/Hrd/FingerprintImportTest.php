@@ -223,11 +223,11 @@ class FingerprintImportTest extends TestCase
         $this->actingAs($hrd)->get(route('hrd.attendance-imports'))->assertOk()->assertSee('Impor Absensi Fingerprint')->assertSee('Belum ada impor.');
 
         $this->actingAs($hrd)->post(route('hrd.attendance-imports.store'), ['file' => UploadedFile::fake()->createWithContent('uji.csv', $content), 'dry_run' => 1])
-            ->assertRedirect(route('hrd.attendance-imports'))->assertSessionHas('success');
+            ->assertRedirect(route('hrd.attendance-imports').'#hasil-impor')->assertSessionHas('success');
         $this->assertSame(0, Attendance::query()->count());
 
         $this->actingAs($hrd)->post(route('hrd.attendance-imports.store'), ['file' => UploadedFile::fake()->createWithContent('uji.csv', $content)])
-            ->assertRedirect(route('hrd.attendance-imports'));
+            ->assertRedirect(route('hrd.attendance-imports').'#hasil-impor');
         $this->assertSame(1, Attendance::query()->count());
         $this->actingAs($hrd)->get(route('hrd.attendance-imports'))->assertOk()->assertSee('uji.csv')->assertDontSee('Belum ada impor.');
 

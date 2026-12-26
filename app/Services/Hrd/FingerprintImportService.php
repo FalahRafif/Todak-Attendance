@@ -33,7 +33,8 @@ use RuntimeException;
  *   toleransi, per menit.
  * - Baris absensi yang dicatat aplikasi (bukan hasil impor) tidak ditimpa; hasil impor sebelumnya diperbarui,
  *   sehingga impor ulang tidak menggandakan data.
- * - Cuti hasil impor tidak memotong saldo cuti tahunan.
+ * - Cuti hasil impor dihitung sebagai cuti tahunan terpakai; saldo tiap tahun dalam rentang impor dihitung ulang.
+ * - Departemen dan posisi karyawan yang kosong diisi nilai bawaan (lihat MasterDataDefaultsService).
  */
 class FingerprintImportService
 {
@@ -58,9 +59,11 @@ class FingerprintImportService
 
         DB::beginTransaction();
         try {
+            $summary['defaults_filled'] = app(MasterDataDefaultsService::class)->fillMissing();
             foreach ($rows as $line => $row) {
                 $this->importRow($row, $line, $employees, $summary);
             }
+            $summary['leave_balances'] = $this->syncLeaveBalances($summary);
             $summary['employees'] = count($summary['employees']);
             $summary['unknown_names'] = array_values(array_unique($summary['unknown_names']));
             if (! $dryRun) {
@@ -233,6 +236,25 @@ class FingerprintImportService
             'is_need_approval' => false,
             'source' => self::SOURCE,
         ];
+    }
+
+    /**
+     * Cuti hasil impor dihitung sebagai cuti tahunan terpakai, jadi saldo setiap tahun dalam rentang impor dihitung ulang.
+     *
+     * @param  array<string, mixed>  $summary
+     * @return array<int, array<string, int|string>>
+     */
+    private function syncLeaveBalances(array $summary): array
+    {
+        if ($summary['first_date'] === null) {
+            return [];
+        }
+        $results = [];
+        for ($year = (int) substr($summary['first_date'], 0, 4); $year <= (int) substr($summary['last_date'], 0, 4); $year++) {
+            $results[$year] = app(LeaveBalanceService::class)->sync($year);
+        }
+
+        return $results;
     }
 
     private function shiftFor(Employee $employee, Carbon $date): ?Shift

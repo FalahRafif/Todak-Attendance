@@ -340,17 +340,29 @@ class SawServiceTest extends TestCase
         $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'annual', 'year' => 2026, 'month' => 11]))
             ->assertOk()->assertSee('belum dihitung')->assertSee('Peringkat Kedisiplinan (SAW)')->assertSee('Kriteria dan Bobot SAW')->assertSee('Impor Absensi Fingerprint');
         $this->actingAs($hrd)->get(route('hrd.saw.criteria'))
-            ->assertOk()->assertSee('Ketidakhadiran tanpa keterangan')->assertSee('Kriteria lama yang tidak aktif')->assertSee('Lembur')
-            ->assertSee('weights[K1]', false)->assertSee('scales[K5][5]', false)->assertSee('4 hari atau lebih')->assertSee('weights[C1]', false);
+            ->assertOk()->assertSee('Ketidakhadiran tanpa keterangan')->assertSee('Arsip kriteria lama')->assertSee('Lembur')
+            ->assertSee('weights[K1]', false)->assertSee('scales[K5][5]', false)->assertSee('4 hari atau lebih')->assertDontSee('weights[C1]', false);
 
         $this->saw->generateAnnual(2026, 11);
 
         $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'annual', 'year' => 2026, 'month' => 11]))
-            ->assertOk()->assertSee('Karyawan E-001')->assertSee('K1 Ketidakhadiran tanpa keterangan')->assertSee('Hari kerja aktif')->assertDontSee('C5 Lembur');
+            ->assertOk()->assertSee('Karyawan E-001')->assertSee('K1')->assertSee('Ketidakhadiran tanpa keterangan')->assertSee('Hari kerja')->assertDontSee('C5 Lembur');
         $csv = $this->actingAs($hrd)->get(route('hrd.saw.ranking.export', ['type' => 'annual', 'year' => 2026, 'month' => 11]));
         $csv->assertOk();
         $this->assertStringContainsString('Karyawan E-001', $csv->streamedContent());
         $this->actingAs($hrd)->get(route('hrd.saw.ranking.export', ['type' => 'monthly', 'year' => 2026, 'month' => 3]))->assertRedirect();
+    }
+
+    public function test_dashboard_card_skips_a_newer_monthly_run_that_has_no_results(): void
+    {
+        $employee = $this->makeEmployee('E-001', ['join_date' => '2025-01-01']);
+        $this->attendance($employee, '2026-11-02', '08:00', '17:00');
+        $this->saw->generateMonthly(2026, 11);
+        $empty = $this->saw->generateMonthly(2026, 12);   // bulan berjalan tanpa data absensi
+        $this->assertSame(0, $empty->total_employees);
+
+        $this->actingAs($this->makeUser(RoleName::Hrd))->get(route('hrd.dashboard'))
+            ->assertOk()->assertSee('(November 2026)')->assertSee('Karyawan E-001')->assertDontSee('(Desember 2026)');
     }
 
     public function test_generating_a_future_period_is_rejected(): void
@@ -465,7 +477,7 @@ class SawServiceTest extends TestCase
 
         $hrd = $this->makeUser(RoleName::Hrd);
         $this->actingAs($hrd)->get(route('hrd.saw.ranking', ['type' => 'monthly', 'year' => 2026, 'month' => 11]))
-            ->assertOk()->assertSee('tidak masuk bobot, nilai V, dan peringkat');
+            ->assertOk()->assertSee('tidak masuk peringkat');
     }
 
     /**

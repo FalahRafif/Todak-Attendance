@@ -13,8 +13,10 @@ class UserRepositorySoftDeleteTest extends TestCase
 
     protected function setUp(): void
     {
-        if (!extension_loaded('pdo_sqlite')) {
-            $this->markTestSkipped('pdo_sqlite extension is required for database feature tests.');
+        // Migrasi lama memakai fitur khusus MySQL; RefreshDatabase menghapus semua tabel, jadi jalankan HANYA pada
+        // database uji terpisah, mis. DB_CONNECTION=mysql DB_DATABASE=nama_database_uji php artisan test
+        if (in_array(getenv('DB_CONNECTION'), [false, '', 'sqlite'], true)) {
+            $this->markTestSkipped('Butuh MySQL pada database uji terpisah.');
         }
 
         parent::setUp();
