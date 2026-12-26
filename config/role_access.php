@@ -85,6 +85,13 @@ return [
             ],
         ],
         [
+            'section' => 'Penilaian Kinerja',
+            'items' => [
+                ['label' => 'Peringkat Kinerja (SAW)', 'route_name' => 'saw.ranking', 'active' => ['saw.ranking*'], 'roles' => [RoleName::Hrd->value]],
+                ['label' => 'Kriteria dan Bobot SAW', 'route_name' => 'saw.criteria', 'active' => ['saw.criteria*'], 'roles' => [RoleName::Hrd->value]],
+            ],
+        ],
+        [
             'section' => 'HR Data',
             'items' => [
                 // ['label' => 'Employee Schedules', 'route_name' => 'employee-schedules', 'active' => ['employee-schedules*'], 'roles' => [RoleName::Hrd->value]],

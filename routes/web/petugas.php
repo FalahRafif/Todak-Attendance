@@ -16,6 +16,8 @@ use App\Http\Controllers\Web\Hrd\LeaveBalanceController;
 use App\Http\Controllers\Web\Hrd\LeaveRequestController;
 use App\Http\Controllers\Web\Hrd\Reports\DailyAttendanceReportController;
 use App\Http\Controllers\Web\Hrd\Reports\MonthlyAttendanceReportController;
+use App\Http\Controllers\Web\Hrd\Saw\SawCriteriaController;
+use App\Http\Controllers\Web\Hrd\Saw\SawRankingController;
 use App\Http\Controllers\Web\Profile\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -50,4 +52,9 @@ Route::prefix('hrd')->name('hrd.')->middleware(['auth', 'role:HRD'])->group(func
     Route::get('/reports/daily-attendance', DailyAttendanceReportController::class)->name('reports.daily-attendance');
     Route::get('/reports/monthly-attendance', [MonthlyAttendanceReportController::class, 'index'])->name('reports.monthly-attendance');
     Route::post('/reports/monthly-attendance/generate', [MonthlyAttendanceReportController::class, 'generate'])->name('reports.monthly-attendance.generate');
+    Route::get('/saw/ranking', [SawRankingController::class, 'index'])->name('saw.ranking');
+    Route::post('/saw/ranking/generate', [SawRankingController::class, 'generate'])->name('saw.ranking.generate');
+    Route::get('/saw/ranking/export', [SawRankingController::class, 'export'])->name('saw.ranking.export');
+    Route::get('/saw/criteria', [SawCriteriaController::class, 'index'])->name('saw.criteria');
+    Route::put('/saw/criteria', [SawCriteriaController::class, 'update'])->name('saw.criteria.update');
 });
