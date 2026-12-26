@@ -41,5 +41,6 @@ class AppServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(database_path('migrations/0.0.6'));
         $this->loadMigrationsFrom(database_path('migrations/0.0.7'));
         $this->loadMigrationsFrom(database_path('migrations/0.0.8'));
+        $this->loadMigrationsFrom(database_path('migrations/0.0.9'));
     }
 }

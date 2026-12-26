@@ -384,6 +384,8 @@
                 <button class="submit-btn" type="submit">Masuk</button>
             </form>
 
+            @include('pages.auth.partials.demo-card')
+
             <div class="login-note">Gunakan akun internal yang sudah terdaftar.</div>
         </div>
     </section>

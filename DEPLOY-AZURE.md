@@ -122,6 +122,41 @@ Migrasi baru dijalankan otomatis saat container app mulai.
 - Berhenti sementara (biaya komputasi berhenti, disk dan IP tetap ditagih): `az vm deallocate -g rg-toktok -n vm-toktok`.
 - Hapus semuanya: `az group delete -n rg-toktok`. Unduh cadangan lebih dulu.
 
+## 10. Mode demo (akun publik untuk mencoba)
+Untuk server yang dibuka ke umum (dosen, juri, pengunjung) tersedia akun demo yang dibatasi, tanpa membuka akun Admin.
+
+**Yang didapat pengunjung**
+- **HRD demo** (`hrd-demo@demo.toktok`): dasbor, absensi, laporan, peringkat SAW, dan persetujuan. **Tidak bisa**: Impor Absensi Fingerprint, mengubah kriteria dan bobot SAW, saldo cuti, dan jadwal karyawan (menu disembunyikan, permintaan ditolak).
+- **Karyawan demo** (`demo-01@demo.toktok` sampai `demo-20@demo.toktok`, jumlah bisa diatur): absen masuk dan pulang, riwayat, pengajuan. Tombol **Reset absen hari ini** menghapus absensi hari itu supaya bisa dicoba lagi.
+- Lokasi demo berradius sangat besar, jadi absen diterima dari mana saja tanpa mode kerja dan catatan.
+
+**Privasi dan data**
+- Absen demo **tidak menyimpan** foto pengunjung (diganti satu gambar pengganti), koordinat asli (diganti titik Lokasi Demo), alamat IP, dan perangkat. Tampilan foto langsung lewat `/storage/attendance/` diblokir di nginx.
+- Karyawan demo **tidak ikut** penilaian SAW, ringkasan bulanan, dan saldo cuti, sehingga hasil karyawan lain tidak berubah. HRD biasa tidak melihat karyawan demo di Absensi Harian dan dasbor; HRD demo melihat semuanya.
+- Data aktivitas demo dihapus berkala oleh `php artisan demo:bersihkan` (akun dan karyawan demo tetap ada).
+
+**Mengaktifkan**
+1. Tambahkan di `.env` (kata sandi acak minimal 12 karakter, berbeda satu sama lain dan dari kata sandi Admin dan HRD):
+   ```
+   DEMO_MODE=true
+   DEMO_SHOW_CREDENTIALS=true
+   DEMO_HRD_PASSWORD=<kata-sandi-hrd-demo>
+   DEMO_EMPLOYEE_PASSWORD=<kata-sandi-karyawan-demo>
+   ```
+   `DEMO_SHOW_CREDENTIALS=true` menampilkan kata sandi demo di halaman login (disengaja: akunnya publik dan terbatas); `false` menyembunyikannya.
+2. Perbarui kode dan nyalakan ulang: `git pull`, lalu `docker compose -f docker-compose.yml -f docker-compose.azure.yml up -d --build` (migrasi `0.0.9` menambah kolom `users.is_demo`).
+3. Buat akun demo (aman diulang; mengganti kata sandi demo mengikuti `.env` setelah aplikasi dinyalakan ulang):
+   ```
+   docker compose -f docker-compose.yml -f docker-compose.azure.yml exec -T app php artisan demo:siapkan
+   ```
+4. Jadwalkan pembersihan harian (`crontab -e`):
+   ```
+   0 3 * * * cd /home/<pengguna>/klik-absen && docker compose -f docker-compose.yml -f docker-compose.azure.yml exec -T app php artisan demo:bersihkan >> /home/<pengguna>/demo-bersih.log 2>&1
+   ```
+5. Uji: buka halaman login (kartu "Coba demo" tampil), masuk sebagai HRD demo (menu impor tidak ada) dan sebagai karyawan demo (absen, reset, absen lagi).
+
+Mengganti kata sandi demo: ubah nilai di `.env`, nyalakan ulang aplikasi, lalu jalankan `demo:siapkan` lagi.
+
 ## Pemecahan masalah
 | Gejala | Penyebab dan tindakan |
 |---|---|

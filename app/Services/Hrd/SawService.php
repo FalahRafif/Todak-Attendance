@@ -415,6 +415,7 @@ class SawService
     public function assessableEmployees(Carbon $start, Carbon $end): Collection
     {
         return Employee::query()
+            ->nonDemo()
             ->with('shift')
             ->where('is_active', true)
             ->whereNotNull('user_id')

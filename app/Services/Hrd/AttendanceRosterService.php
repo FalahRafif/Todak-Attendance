@@ -63,7 +63,7 @@ class AttendanceRosterService
             'filter' => $filter,
             'filterCounts' => collect(array_keys(self::FILTERS))->mapWithKeys(fn (string $key): array => [$key => $all->filter(fn (array $row): bool => $this->matches($key, $row))->count()])->all(),
             'items' => new LengthAwarePaginator($rows->forPage($page, self::PER_PAGE)->values(), $rows->count(), self::PER_PAGE, $page, ['path' => $request->url(), 'query' => $request->query()]),
-            'employees' => Employee::query()->where('is_active', true)->orderBy('full_name')->get(),
+            'employees' => Employee::query()->visibleToViewer()->where('is_active', true)->orderBy('full_name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
             'workLocations' => WorkLocation::query()->orderBy('name')->get(),
             'shifts' => Shift::query()->orderBy('name')->get(),
@@ -76,6 +76,7 @@ class AttendanceRosterService
         $onDate = fn ($query) => $query->whereDate('attendance_date', $day);
 
         $employees = Employee::query()
+            ->visibleToViewer()
             ->with(['department', 'workLocation', 'shift', 'attendances' => fn ($query) => $onDate($query)->with(['status', 'shift', 'workLocation'])])
             // karyawan nonaktif tetap muncul pada tanggal yang punya catatan absensinya
             ->where(fn ($query) => $query->where('is_active', true)->orWhereHas('attendances', $onDate))

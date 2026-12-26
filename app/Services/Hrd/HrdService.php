@@ -38,12 +38,12 @@ class HrdService
         return [
             'title' => 'Dashboard HRD',
             'range' => $range,
-            'totalEmployees' => Employee::query()->where('is_active', true)->count(),
-            'attendanceCount' => $this->inRange(Attendance::query()->whereHas('employee'), $range)->count(),
-            'lateAttendances' => $this->inRange(Attendance::query()->whereHas('employee'), $range)->where('late_minutes', '>', 0)->count(),
+            'totalEmployees' => Employee::query()->visibleToViewer()->where('is_active', true)->count(),
+            'attendanceCount' => $this->inRange(Attendance::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer()), $range)->count(),
+            'lateAttendances' => $this->inRange(Attendance::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer()), $range)->where('late_minutes', '>', 0)->count(),
             'outsideRadiusAttendances' => $this->inRange($this->outsideRadiusQuery(), $range)->count(),
-            'pendingLeaves' => LeaveRequest::query()->whereHas('employee')->where('status_id', $this->approvalStatusId('pending'))->count(),
-            'pendingCorrections' => AttendanceCorrectionRequest::query()->whereHas('employee')->where('status_id', $this->approvalStatusId('pending'))->count(),
+            'pendingLeaves' => LeaveRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->where('status_id', $this->approvalStatusId('pending'))->count(),
+            'pendingCorrections' => AttendanceCorrectionRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->where('status_id', $this->approvalStatusId('pending'))->count(),
             'recentAttendances' => $this->inRange($this->attendanceBaseQuery(), $range)->latest('attendance_date')->limit(8)->get(),
             'latestSawRun' => $latestRun = $this->latestMonthlySawRun(),
             'topDiscipline' => $latestRun?->results()->with('employee.department')->orderBy('rank_no')->limit(5)->get() ?? collect(),
@@ -77,7 +77,7 @@ class HrdService
             'title' => $title,
             'items' => $paginate ? $query->latest('attendance_date')->paginate(15)->withQueryString() : $query->latest('attendance_date')->get(),
             'date' => $date,
-            'employees' => Employee::query()->where('is_active', true)->orderBy('full_name')->get(),
+            'employees' => Employee::query()->visibleToViewer()->where('is_active', true)->orderBy('full_name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
             'workLocations' => WorkLocation::query()->orderBy('name')->get(),
             'positions' => Position::query()->orderBy('name')->get(),
@@ -118,7 +118,7 @@ class HrdService
             'items' => $items,
             'offices' => $offices,
             'points' => $points,
-            'employees' => Employee::query()->where('is_active', true)->orderBy('full_name')->get(),
+            'employees' => Employee::query()->visibleToViewer()->where('is_active', true)->orderBy('full_name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
             'workLocations' => WorkLocation::query()->orderBy('name')->get(),
             'shifts' => Shift::query()->orderBy('name')->get(),
@@ -188,7 +188,7 @@ class HrdService
     public function leaveRequestListData(Request $request): array
     {
         $range = DateRange::fromRequest($request);
-        $query = LeaveRequest::query()->whereHas('employee')->with(['employee.department', 'leaveType', 'status']);
+        $query = LeaveRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'leaveType', 'status']);
         $query->when($request->filled('status_id'), fn ($q) => $q->where('status_id', $request->integer('status_id')))
             ->when($request->filled('leave_type_id'), fn ($q) => $q->where('leave_type_id', $request->integer('leave_type_id')))
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('department_id', $request->integer('department_id'))))
@@ -200,7 +200,7 @@ class HrdService
 
     public function leaveRequestDetailData(int $id): array
     {
-        $item = LeaveRequest::query()->whereHas('employee')->with(['employee.department', 'leaveType', 'status', 'details', 'attachment'])->findOrFail($id);
+        $item = LeaveRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'leaveType', 'status', 'details', 'attachment'])->findOrFail($id);
 
         return ['title' => 'Detail Pengajuan Izin/Cuti', 'item' => $item, 'attachmentUrl' => app(\App\Services\AttachmentSecurityService::class)->generateTemporaryPreviewUrl($item->attachment)];
     }
@@ -208,7 +208,7 @@ class HrdService
     public function approveLeaveRequest(int $id, ?string $note): void
     {
         DB::transaction(function () use ($id, $note): void {
-            $leaveRequest = LeaveRequest::query()->whereHas('employee')->with(['leaveType', 'employee'])->lockForUpdate()->findOrFail($id);
+            $leaveRequest = LeaveRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['leaveType', 'employee'])->lockForUpdate()->findOrFail($id);
             if ($leaveRequest->status_id !== $this->approvalStatusId('pending')) {
                 throw new \RuntimeException('Hanya pengajuan pending yang bisa disetujui.');
             }
@@ -226,7 +226,7 @@ class HrdService
 
     public function rejectLeaveRequest(int $id, string $reason): void
     {
-        $leaveRequest = LeaveRequest::query()->whereHas('employee')->with('employee')->findOrFail($id);
+        $leaveRequest = LeaveRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with('employee')->findOrFail($id);
         if ($leaveRequest->status_id !== $this->approvalStatusId('pending')) {
             throw new \RuntimeException('Hanya pengajuan pending yang bisa ditolak.');
         }
@@ -239,7 +239,7 @@ class HrdService
     public function correctionListData(Request $request): array
     {
         $range = DateRange::fromRequest($request);
-        $query = AttendanceCorrectionRequest::query()->whereHas('employee')->with(['employee.department', 'attendance', 'status']);
+        $query = AttendanceCorrectionRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'attendance', 'status']);
         $query->when($request->filled('status_id'), fn ($q) => $q->where('status_id', $request->integer('status_id')))
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('department_id', $request->integer('department_id'))))
             ->when($range->start !== null, fn ($q) => $q->whereDate('correction_date', '>=', $range->start)->whereDate('correction_date', '<=', $range->end))
@@ -250,7 +250,7 @@ class HrdService
 
     public function correctionDetailData(int $id): array
     {
-        $item = AttendanceCorrectionRequest::query()->whereHas('employee')->with(['employee.department', 'attendance', 'status', 'attachment'])->findOrFail($id);
+        $item = AttendanceCorrectionRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'attendance', 'status', 'attachment'])->findOrFail($id);
 
         return ['title' => 'Detail Koreksi Absensi', 'item' => $item, 'attachmentUrl' => app(\App\Services\AttachmentSecurityService::class)->generateTemporaryPreviewUrl($item->attachment)];
     }
@@ -258,7 +258,7 @@ class HrdService
     public function approveCorrection(int $id, ?string $note): void
     {
         DB::transaction(function () use ($id, $note): void {
-            $correction = AttendanceCorrectionRequest::query()->whereHas('employee')->with('employee')->lockForUpdate()->findOrFail($id);
+            $correction = AttendanceCorrectionRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with('employee')->lockForUpdate()->findOrFail($id);
             if ($correction->status_id !== $this->approvalStatusId('pending')) {
                 throw new \RuntimeException('Hanya koreksi pending yang bisa disetujui.');
             }
@@ -277,7 +277,7 @@ class HrdService
 
     public function rejectCorrection(int $id, string $reason): void
     {
-        $correction = AttendanceCorrectionRequest::query()->whereHas('employee')->with('employee')->findOrFail($id);
+        $correction = AttendanceCorrectionRequest::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with('employee')->findOrFail($id);
         if ($correction->status_id !== $this->approvalStatusId('pending')) {
             throw new \RuntimeException('Hanya koreksi pending yang bisa ditolak.');
         }
@@ -289,7 +289,7 @@ class HrdService
 
     public function scheduleListData(Request $request): array
     {
-        $query = EmployeeSchedule::query()->whereHas('employee')->with(['employee.department', 'shift']);
+        $query = EmployeeSchedule::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'shift']);
         $query->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('department_id', $request->integer('department_id'))))
             ->when($request->filled('month'), function ($q) use ($request): void {
@@ -297,7 +297,7 @@ class HrdService
                 $q->whereYear('schedule_date', $month->year)->whereMonth('schedule_date', $month->month);
             });
 
-        return ['title' => 'Jadwal Karyawan', 'items' => $query->latest('schedule_date')->paginate(15)->withQueryString(), 'employees' => Employee::query()->where('is_active', true)->orderBy('full_name')->get(), 'departments' => Department::query()->orderBy('name')->get(), 'shifts' => Shift::query()->orderBy('name')->get()];
+        return ['title' => 'Jadwal Karyawan', 'items' => $query->latest('schedule_date')->paginate(15)->withQueryString(), 'employees' => Employee::query()->visibleToViewer()->where('is_active', true)->orderBy('full_name')->get(), 'departments' => Department::query()->orderBy('name')->get(), 'shifts' => Shift::query()->orderBy('name')->get()];
     }
 
     public function saveEmployeeSchedule(array $payload): void
@@ -317,7 +317,7 @@ class HrdService
     public function leaveBalanceListData(Request $request): array
     {
         $year = (int) $request->input('year', now()->year);
-        $query = LeaveBalance::query()->whereHas('employee')->with(['employee.department', 'leaveType'])->where('year', $year);
+        $query = LeaveBalance::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'leaveType'])->where('year', $year);
         $query->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('department_id', $request->integer('department_id'))))
             ->when($request->filled('keyword'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('full_name', 'like', '%'.$request->input('keyword').'%')));
 
@@ -326,7 +326,7 @@ class HrdService
 
     public function adjustLeaveBalance(int $id, array $payload): void
     {
-        $balance = LeaveBalance::query()->whereHas('employee')->findOrFail($id);
+        $balance = LeaveBalance::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->findOrFail($id);
         $additional = (int) ($payload['additional_quota'] ?? 0);
         if ($additional === 0 && ! isset($payload['total_quota'])) {
             return;
@@ -373,7 +373,7 @@ class HrdService
         $leaveRequestIdsWithDetails = LeaveRequestDetail::query()->pluck('leave_request_id')->unique();
         $leaveRangeEvents = LeaveRequest::query()
             ->with(['employee.department', 'leaveType'])
-            ->whereHas('employee')
+            ->whereHas('employee', fn ($employee) => $employee->visibleToViewer())
             ->where('status_id', $this->approvalStatusId('approved'))
             ->whereNotIn('id', $leaveRequestIdsWithDetails)
             ->whereDate('start_date', '<=', $end)
@@ -418,7 +418,7 @@ class HrdService
 
         return Attendance::query()
             ->with(['employee.department', 'status'])
-            ->whereHas('employee')
+            ->whereHas('employee', fn ($employee) => $employee->visibleToViewer())
             ->whereHas('status', fn ($query) => $query->whereIn('description', array_keys($colors)))
             ->whereDate('attendance_date', '>=', $start)
             ->whereDate('attendance_date', '<=', $end)
@@ -448,7 +448,7 @@ class HrdService
         $from = $range->start->year * 100 + $range->start->month;
         $to = $range->end->year * 100 + $range->end->month;
 
-        return AttendanceMonthlySummary::query()->whereHas('employee')->with(['employee.department', 'employee.position'])
+        return AttendanceMonthlySummary::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'employee.position'])
             ->whereRaw('year * 100 + month between ? and ?', [$from, $to])
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('department_id', $request->integer('department_id'))))
             ->when($request->filled('keyword'), fn ($q) => $q->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('full_name', 'like', '%'.$request->input('keyword').'%')->orWhere('employee_number', 'like', '%'.$request->input('keyword').'%')));
@@ -456,7 +456,7 @@ class HrdService
 
     public function generateMonthlyReport(array $payload): void
     {
-        Employee::query()->where('is_active', true)->chunk(100, function ($employees) use ($payload): void {
+        Employee::query()->nonDemo()->where('is_active', true)->chunk(100, function ($employees) use ($payload): void {
             foreach ($employees as $employee) {
                 $attendances = Attendance::query()->with('status')->where('employee_id', $employee->id)->whereYear('attendance_date', $payload['year'])->whereMonth('attendance_date', $payload['month'])->get();
                 $summary = AttendanceMonthlySummary::query()->firstOrNew(['employee_id' => $employee->id, 'year' => $payload['year'], 'month' => $payload['month']]);
@@ -511,7 +511,7 @@ class HrdService
 
     public function attendanceBaseQuery()
     {
-        return Attendance::query()->whereHas('employee')->with(['employee.department', 'employee.position', 'shift', 'workLocation', 'status', 'checkInWorkMode', 'checkOutWorkMode']);
+        return Attendance::query()->whereHas('employee', fn ($employee) => $employee->visibleToViewer())->with(['employee.department', 'employee.position', 'shift', 'workLocation', 'status', 'checkInWorkMode', 'checkOutWorkMode']);
     }
 
     public function outsideRadiusQuery()
