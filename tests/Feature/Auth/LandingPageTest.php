@@ -13,6 +13,8 @@ class LandingPageTest extends TestCase
         $this->get('/')->assertOk()
             ->assertSee('Toktok Attendance')
             ->assertSee('href="#home"', false)
+            ->assertSee('href="#fitur"', false)
+            ->assertSee('href="#tampilan"', false)
             ->assertSee('href="#cara-pakai"', false)
             ->assertSee('href="#faq"', false)
             ->assertSee('href="'.route('login').'"', false)
@@ -24,5 +26,23 @@ class LandingPageTest extends TestCase
         config(['branding.flag' => null]);
 
         $this->get('/')->assertRedirect(route('login'));
+    }
+
+    public function test_landing_page_offers_the_demo_only_in_demo_mode(): void
+    {
+        config(['branding.flag' => 'toktok', 'demo.enabled' => false]);
+        $this->get('/')->assertOk()->assertDontSee('Coba demo');
+
+        config(['demo.enabled' => true]);
+        $this->get('/')->assertOk()->assertSee('href="'.route('login').'#demo"', false);
+    }
+
+    public function test_login_page_links_back_to_the_landing_page_for_toktok_only(): void
+    {
+        config(['branding.flag' => 'toktok']);
+        $this->get(route('login'))->assertOk()->assertSee('Kembali ke beranda');
+
+        config(['branding.flag' => null]);
+        $this->get(route('login'))->assertOk()->assertDontSee('Kembali ke beranda');
     }
 }

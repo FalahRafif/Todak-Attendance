@@ -60,7 +60,25 @@
         filter: drop-shadow(0 12px 24px rgba(0,0,0,.18));
     }
 
+    .back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 36px;
+        margin: -8px 0 14px;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 800;
+        text-decoration: none;
+    }
+
+    .back-link:hover,
+    .back-link:focus-visible {
+        color: var(--accent);
+    }
+
     .login-logo {
+        display: block;
         width: 58px;
         height: 58px;
         object-fit: contain;
@@ -348,6 +366,9 @@
 
     <section class="form-panel">
         <div class="login-card">
+            @if (\App\Support\Branding::key() === 'toktok')
+                <a class="back-link" href="{{ route('home') }}"><span aria-hidden="true">&larr;</span> Kembali ke beranda</a>
+            @endif
             <img class="login-logo" src="{{ \App\Support\Branding::logo() }}" alt="{{ \App\Support\Branding::name() }}">
             <div class="login-kicker">Secure Login</div>
             <h2 class="login-title">Masuk ke {{ \App\Support\Branding::name() }}</h2>

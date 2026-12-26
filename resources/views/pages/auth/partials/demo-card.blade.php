@@ -3,7 +3,7 @@
         $count = (int) config('demo.employee_count');
         $employeePattern = (string) config('demo.employee_email_pattern');
     @endphp
-    <div style="margin-top:1.25rem;padding:1rem;border:1px dashed #94a3b8;border-radius:14px;font-size:.9rem;line-height:1.5">
+    <div id="demo" style="margin-top:1.25rem;padding:1rem;border:1px dashed #94a3b8;border-radius:14px;font-size:.9rem;line-height:1.5">
         <strong>Coba demo</strong>
         <div style="margin-top:.4rem">Pilih salah satu akun demo. Data demo dihapus setiap hari dan foto serta lokasi Anda tidak disimpan.</div>
         <ul style="margin:.6rem 0 0 1.1rem;padding:0">
